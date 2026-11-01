@@ -25,7 +25,6 @@
 #include <boost/math/special_functions/ellint_3.hpp>
 #include <boost/math/special_functions/jacobi_elliptic.hpp>
 #include <boost/test/included/unit_test.hpp>
-#include <fmt/core.h>
 
 #include "math/solver/system/gauss_newton.hpp"
 #include "math/solver/system/nonlinear_system.hpp"

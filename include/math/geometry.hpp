@@ -11,11 +11,11 @@
 #pragma once
 
 #include <cmath>
+#include <format>
 #include <numeric>
 
 #include <boost/math/constants/constants.hpp>
 #include <boost/numeric/ublas/vector.hpp>
-#include <fmt/core.h>
 
 #include "math/precision.hpp"
 #include "math/scalar.hpp"
@@ -202,7 +202,7 @@ void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 4> &car
                           boost::numeric::ublas::bounded_vector<T, 4> &spherical) {
     if (spherical(1) = std::hypot(cartesian(1), cartesian(2), cartesian(3)); spherical(1) == 0.)
         throw std::domain_error(
-            fmt::format("{}#{} {}: Cartesian coordinates (0, 0, 0) is not allowed.", __FILE__, __LINE__, __func__));
+            std::format("{}#{} {}: Cartesian coordinates (0, 0, 0) is not allowed.", __FILE__, __LINE__, __func__));
     spherical(0) = cartesian(0);
     const T r_xy = std::hypot(cartesian(1), cartesian(2));
     spherical(2) = std::atan2(r_xy, cartesian(3));
@@ -222,7 +222,7 @@ void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 8> &car
                           boost::numeric::ublas::bounded_vector<T, 8> &spherical) {
     if (spherical[1] = std::hypot(cartesian(1), cartesian(2), cartesian(3)); spherical[1] == 0.)
         throw std::domain_error(
-            fmt::format("{}#{} {}: Cartesian coordinates (0, 0, 0) is not allowed.", __FILE__, __LINE__, __func__));
+            std::format("{}#{} {}: Cartesian coordinates (0, 0, 0) is not allowed.", __FILE__, __LINE__, __func__));
     const T r_1 = 1. / spherical[1];
     const T r_xy = std::hypot(cartesian(1), cartesian(2));
     spherical[0] = cartesian[0];

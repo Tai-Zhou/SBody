@@ -8,7 +8,7 @@ The "S" in the name of SBody stands for "Small", "Some", and "Speed".
   - [Required](#required)
     - [CMake](#cmake)
     - [Boost](#boost)
-  - [Submodule](#submodule)
+  - [Third-party dependencies](#third-party-dependencies)
   - [Optional](#optional)
 - [Changelog](#changelog)
 - [License](#license)
@@ -27,11 +27,12 @@ The [Boost](https://www.boost.org) C++ Libraries are open source, peer-reviewed,
 * Linux: run `apt install libboost-all-dev` or refer to the instructions on the [homepage](https://www.boost.org/doc/user-guide/getting-started.html).
 * macOS: Install Boost via [Homebrew](https://brew.sh), with command `brew install boost`.
 
-### Submodule
+### Third-party dependencies
 
+The following dependencies are fetched automatically by CMake using `FetchContent`:
+
+- **[CLI11](https://github.com/CLIUtils/CLI11)**: parse command-line options.
 - **[indicators](https://github.com/p-ranav/indicators)**: show the progress bar.
-
-- **[fmt](https://github.com/fmtlib/fmt)**: format the output.
 
 ### Optional
 

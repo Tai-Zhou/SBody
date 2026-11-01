@@ -12,6 +12,7 @@
 #pragma once
 
 #include <chrono>
+#include <format>
 #include <memory>
 #include <string>
 #include <thread>
@@ -61,21 +62,21 @@ int particleMotion(RuntimeConfig<T> &config) {
     std::unique_ptr<Metric<T>> main_metric = createMetric(config.metric_, config.metric_params_);
     // metric::setMetric(metric, PN, mass, spin, charge, NUT);
     std::string strFormat =
-        fmt::format(" ({:f},{:f})[{:f},{:f}]", config.metric_params_.spin_, config.metric_params_.NUT_, inc, eps);
+        std::format(" ({:f},{:f})[{:f},{:f}]", config.metric_params_.spin_, config.metric_params_.NUT_, inc, eps);
     InfraContext infra_context;
     if (display_progress) {
         infra_context.progress_bar_ = new ProgressBar(metric, std::string("?") + strFormat);
     }
     if (ray & 5) {
         // viewPtr = make_unique<View>(make_unique<Schwarzschild>(HAMILTONIAN),
-        // 8180. * unit.pc, inc, fmt::format("view
+        // 8180. * unit.pc, inc, std::format("view
         // ({:.1f},{:.1f},{:.1f})[{:f},{:f}]", spin, charge, NUT, inc, eps));
         // viewPtr = make_unique<View>(make_unique<Schwarzschild>(HAMILTONIAN),
-        // 8180. * unit.pc, inc, fmt::format("view
+        // 8180. * unit.pc, inc, std::format("view
         // conical({:.2f},{:.6f},{:.6f},{:.6f},{:.6f})[{:f},{:f}]", 10.6, M_PI *
         // 0.75, M_PI * 7. / 9., 0.01, 0.45 / 10.6, inc, eps)); viewPtr =
         // make_unique<View>(make_unique<Schwarzschild>(HAMILTONIAN), 8180. *
-        // unit.pc, inc, fmt::format("view
+        // unit.pc, inc, std::format("view
         // conical({:f},{:f},{:f},{:f},{:f})[{:f},{:f}]", a, inclination, periapsis,
         // e, ascending_node, inc, eps));
         viewPtr = std::make_unique<View<T>>(*main_metric, 8180. * unit.pc, inc, eps);
@@ -99,9 +100,9 @@ int particleMotion(RuntimeConfig<T> &config) {
     // star_0.InitializeConical(10.6, M_PI * 0.75, M_PI * 7. / 9., 0.01, 0.45
     // / 10.6); Integrator &&integrator = main_metric->GetIntegrator(metric != 0);
     // NumPy rec(main_metric->Name() + strFormat, {12});
-    // NumPy rec(fmt::format("Hotspot a={:.1f} e={:.2f} i={:.6f} o={:.2f}", a, e,
+    // NumPy rec(std::format("Hotspot a={:.1f} e={:.2f} i={:.6f} o={:.2f}", a, e,
     // inclination, periapsis), {12});
-    File rec(FileFormat::NUMPY, fmt::format("mcmc test", a, inclination, periapsis, e, ascending_node), {17});
+    File rec(FileFormat::NUMPY, "mcmc test", {17});
     boost::numeric::ublas::bounded_vector<T, 8> position;
     boost::numeric::ublas::bounded_vector<T, 5> view_info;
     int status = 0;
@@ -120,7 +121,7 @@ int particleMotion(RuntimeConfig<T> &config) {
         if (Hamiltonian)
             main_metric->hamiltonianToLagrangian(position);
         if (ray & 1)
-            viewPtr->Trace(position, star_time, view_info, config.absolute_accuracy_, config.relative_accuracy_, true, false,
+            viewPtr->trace(position, star_time, view_info, config.absolute_accuracy_, config.relative_accuracy_, true, false,
                            infra_context);
         if (ray & 2)
             camera_ptr->Trace(object_pointer_collector, infra_context);

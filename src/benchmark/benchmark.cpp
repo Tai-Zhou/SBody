@@ -12,6 +12,7 @@
 #include "benchmark.hpp"
 
 #include <chrono>
+#include <format>
 #include <memory>
 
 #include "infra/infra_context.hpp"
@@ -56,16 +57,16 @@ int serialBenchmark() {
         temp[1] = star_0.energy();
         temp[2] = star_0.angularMomentum();
         temp[3] = star_0.carterConstant();
-        view_ptr->Trace(position, TimeSystem::T, view_info, 1e-12, 1e-12, false, true, infra_context);
+        view_ptr->trace(position, TimeSystem::T, view_info, 1e-12, 1e-12, false, true, infra_context);
         sphericalToCartesian(position);
         bars[0].set_progress(i * stepPercent);
-        bars[0].set_option(indicators::option::PrefixText{fmt::format(
+        bars[0].set_option(indicators::option::PrefixText{std::format(
             "Anticipated score is: {}? ",
             i * 200000000000ul /
                 (T_STEP_NUMBER * chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now() - t_start).count()))});
     }
     bars.setComplete(
-        0, fmt::format("Final score is: {}! ",
+        0, std::format("Final score is: {}! ",
                        200000000000ul /
                            chrono::duration_cast<chrono::microseconds>(chrono::steady_clock::now() - t_start).count()));
     return StatusCode::SUCCESS;

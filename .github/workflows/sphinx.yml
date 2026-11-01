@@ -19,12 +19,14 @@ jobs:
 
     steps:
       - name: Checkout repository and submodules
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
       - name: Install Doxygen
-        run: sudo apt-get install doxygen -y
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y doxygen
 
       - name: Create Build Environment
         # Some projects don't allow in-source building, so create a separate build directory
@@ -39,7 +41,7 @@ jobs:
         # Note the current convention is to use the -S and -B options here to specify source
         # and build directories, but this is only available with CMake 3.13 and higher.
         # The CMake binaries on the Github Actions machines are (as of this writing) 3.12
-        run: cmake $GITHUB_WORKSPACE -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DBUILD_DOC_ONLY=ON
+        run: cmake -S "$GITHUB_WORKSPACE" -B . -DCMAKE_BUILD_TYPE="$BUILD_TYPE" -DBUILD_DOC_ONLY=ON -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
 
       - name: Build
         working-directory: ${{github.workspace}}/build
@@ -48,9 +50,9 @@ jobs:
         run: cmake --build . --target docs
 
       - name: Install Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v7
         with:
-          python-version: '3.x'
+          python-version: '3.14'
 
       - name: Install Python Packages
         run: pip install sphinx breathe sphinx_rtd_theme sphinx_mdinclude

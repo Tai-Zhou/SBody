@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <fmt/core.h>
+#include <format>
 
 #include "infra/infra_context.hpp"
 #include "metric/metric.hpp"
@@ -100,7 +100,7 @@ class PostNewtonian : public Metric<T> {
             return E;
         }
         throw std::invalid_argument(
-            fmt::format("{}#{} {}: only LAGRANGIAN with TimeSystem::T is supported", __FILE__, __LINE__, __func__));
+            std::format("{}#{} {}: only LAGRANGIAN with TimeSystem::T is supported", __FILE__, __LINE__, __func__));
     }
     T angularMomentum(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time,
                       DynamicalSystem dynamics) const override {
@@ -119,7 +119,7 @@ class PostNewtonian : public Metric<T> {
             return y[1] * std::sqrt(v_tan2) * eff;
         }
         throw std::invalid_argument(
-            fmt::format("{}#{} {}: only LAGRANGIAN with TimeSystem::T is supported", __FILE__, __LINE__, __func__));
+            std::format("{}#{} {}: only LAGRANGIAN with TimeSystem::T is supported", __FILE__, __LINE__, __func__));
     }
     T carterConstant(const boost::numeric::ublas::bounded_vector<T, 8> &y, [[maybe_unused]] const T mu2, TimeSystem time,
                      DynamicalSystem dynamics) const override {
@@ -127,7 +127,7 @@ class PostNewtonian : public Metric<T> {
             return power2(angularMomentum(y, time, dynamics));
         }
         throw std::invalid_argument(
-            fmt::format("{}#{} {}: only LAGRANGIAN with TimeSystem::T is supported", __FILE__, __LINE__, __func__));
+            std::format("{}#{} {}: only LAGRANGIAN with TimeSystem::T is supported", __FILE__, __LINE__, __func__));
     }
     T dopplerFactor(const boost::numeric::ublas::bounded_vector<T, 8> &y,
                     const boost::numeric::ublas::bounded_vector<T, 8> &photon_position, TimeSystem object_time,
@@ -143,7 +143,7 @@ class PostNewtonian : public Metric<T> {
                              std::sqrt(delta_epsilon)) /
                    std::sqrt(delta_epsilon - this->dotProduct(y, velocity, velocity, false));
         }
-        throw std::invalid_argument(fmt::format("{}#{} {}: only TimeSystem::T is supported", __FILE__, __LINE__, __func__));
+        throw std::invalid_argument(std::format("{}#{} {}: only TimeSystem::T is supported", __FILE__, __LINE__, __func__));
     }
     int normalizeTimelikeGeodesic(boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
         y[4] = 1;

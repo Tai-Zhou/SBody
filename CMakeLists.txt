@@ -1,6 +1,8 @@
-cmake_minimum_required(VERSION 3.12)
+cmake_minimum_required(VERSION 3.20)
 project(SBody VERSION 0.0.7.260316)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_FLAGS_DEBUG "-O0 -g -Wall -Wextra -Wshadow -Wuninitialized")
 set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O1 -g -fsanitize=address -fno-optimize-sibling-calls")
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native -fomit-frame-pointer -fno-math-errno -fno-trapping-math -DNDEBUG")
@@ -60,13 +62,6 @@ FetchContent_Declare(
     GIT_TAG v2.6.2
 )
 
-# fmt
-FetchContent_Declare(
-    fmt
-    GIT_REPOSITORY https://github.com/fmtlib/fmt.git
-    GIT_TAG 11.2.0
-)
-
 # indicators
 FetchContent_Declare(
     indicators
@@ -74,15 +69,15 @@ FetchContent_Declare(
     GIT_TAG v2.3
 )
 
-FetchContent_MakeAvailable(CLI11 fmt indicators)
+FetchContent_MakeAvailable(CLI11 indicators)
 
 ###############
 # Boost
 ###############
 
-find_package(Boost 1.71 REQUIRED COMPONENTS unit_test_framework)
+find_package(Boost 1.71 CONFIG REQUIRED COMPONENTS unit_test_framework)
 
-if(NOT BOOST_FOUND)
+if(NOT Boost_FOUND)
     message(FATAL_ERROR "Please install Boost")
 endif()
 
@@ -134,7 +129,6 @@ target_link_libraries(
     PUBLIC
         Boost::boost
         CLI11::CLI11
-        fmt::fmt
         indicators
         ${OPTIONAL_LIBS}
 )

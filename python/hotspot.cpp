@@ -9,10 +9,12 @@
  *
  */
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <pybind11/cast.h>
 #include <stdexcept>
@@ -21,7 +23,6 @@
 #include <vector>
 
 #include <boost/algorithm/algorithm.hpp>
-#include <fmt/core.h>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -155,7 +156,7 @@ py::array_t<real_t> calculateHotspotFullOrbit(const std::vector<real_t> &x, int 
     try {
         main_metric = getMetric(metric, x[1]);
     } catch (const std::invalid_argument &e) {
-        infra_context.logger_.error(e.what());
+        infra_context.logger_.error("{}", e.what());
         return py::array_t<double>();
     }
     std::unique_ptr<View<real_t>> view_ptr = std::make_unique<View<real_t>>(*main_metric, R, inclination, rotation);
@@ -174,10 +175,10 @@ py::array_t<real_t> calculateHotspotFullOrbit(const std::vector<real_t> &x, int 
     for (size_t i = 0; i < tStepNumber; ++i) {
         tStep += tRec;
         if (status = hotspot.integratorApply(t, tStep, h); status != StatusCode::SUCCESS)
-            infra_context.logger_.warning("[!] IntegratorApply status =", status);
+            infra_context.logger_.warning("[!] IntegratorApply status = {}", status);
         hotspot.position(position);
         if (gr_time_delay) {
-            if (view_ptr->Trace(position, TimeSystem::T, view_info, HOTSPOT_TRACE_ABS_ACC, HOTSPOT_TRACE_REL_ACC, false, true,
+            if (view_ptr->trace(position, TimeSystem::T, view_info, HOTSPOT_TRACE_ABS_ACC, HOTSPOT_TRACE_REL_ACC, false, true,
                                 infra_context) != StatusCode::SUCCESS) {
                 infra_context.logger_.error("Trace star this position Error!");
                 result_ptr[0] = NAN;
@@ -185,12 +186,12 @@ py::array_t<real_t> calculateHotspotFullOrbit(const std::vector<real_t> &x, int 
                 continue;
             }
             view_info[3] /= unit.s;
-            copy(view_info.begin(), view_info.end(), result_ptr + 10);
+            std::copy(view_info.begin(), view_info.end(), result_ptr + 10);
             // result_ptr[15] = Flux(hotspot.Luminosity(tStep), result_ptr[14], result_ptr[12]);
             // result_ptr[16] = FluxDensity(hotspot.SpectralDensity(tStep, result_ptr[12]), result_ptr[14]);
         }
         sphericalToCartesian(position);
-        copy(position.begin(), position.end(), result_ptr);
+        std::copy(position.begin(), position.end(), result_ptr);
         result_ptr[8] = t / unit.s;
 
         const real_t delta_epsilon = 1. - 2. / hypot(result_ptr[1], result_ptr[2], result_ptr[3]);
@@ -215,7 +216,7 @@ int calculateHotspotOrbitWithGRDelay(
     ublas::bounded_vector<real_t, 2> &last_hotspot_info, ublas::bounded_vector<real_t, 2> &this_hotspot_info,
     real_t &last_gr_obs_time, real_t &this_gr_obs_time, double *&result_ptr, bool calculate_magnification,
     const InfraContext &infra_context) {
-    if (int status = view.Trace(this_position, TimeSystem::T, this_view_info, HOTSPOT_TRACE_ABS_ACC, HOTSPOT_TRACE_REL_ACC,
+    if (int status = view.trace(this_position, TimeSystem::T, this_view_info, HOTSPOT_TRACE_ABS_ACC, HOTSPOT_TRACE_REL_ACC,
                                 calculate_magnification, false, infra_context);
         status != StatusCode::SUCCESS) {
         if (this_obs_time + gr_offset - 0.1 > obs_time.at(idx)) {
@@ -244,7 +245,7 @@ int calculateHotspotOrbitWithGRDelay(
             return StatusCode::NUMERIC_ERROR;
         interpolateSphericalPositionToCartesian(static_cast<real_t>(obs_time.at(idx)), last_gr_obs_time, this_gr_obs_time,
                                                 last_position, this_position, cartesian_position);
-        copy(cartesian_position.begin(), cartesian_position.end(), result_ptr);
+        std::copy(cartesian_position.begin(), cartesian_position.end(), result_ptr);
         result_ptr[8] = linearInterpolation(static_cast<real_t>(obs_time.at(idx)), last_gr_obs_time, this_gr_obs_time,
                                             t_step - t_rec, t_step) /
                         unit.s;
@@ -277,17 +278,17 @@ int calculateHotspotOrbitWithRomerDelay(const Unit<real_t> &unit, View<real_t> &
                                         bool calculate_magnification, const InfraContext &infra_context) {
     interpolateSphericalPositionToCartesian(static_cast<real_t>(obs_time.at(idx)), last_obs_time, this_obs_time, last_position,
                                             this_position, cartesian_position);
-    copy(cartesian_position.begin(), cartesian_position.end(), result_ptr);
+    std::copy(cartesian_position.begin(), cartesian_position.end(), result_ptr);
     if (ray_tracing) {
         cartesianToSpherical(cartesian_position);
-        if (int status = view.Trace(cartesian_position, TimeSystem::T, last_view_info, HOTSPOT_TRACE_ABS_ACC,
+        if (int status = view.trace(cartesian_position, TimeSystem::T, last_view_info, HOTSPOT_TRACE_ABS_ACC,
                                     HOTSPOT_TRACE_REL_ACC, calculate_magnification, false, infra_context);
             status != StatusCode::SUCCESS) {
             infra_context.logger_.error("Trace star position Error!");
             return status;
         }
         last_view_info[3] /= unit.s;
-        copy(last_view_info.begin(), last_view_info.end(), result_ptr + 10);
+        std::copy(last_view_info.begin(), last_view_info.end(), result_ptr + 10);
         // if (calculate_magnification) {
         // 	result_ptr[15] = Flux(hotspot.Luminosity(tStep), static_cast<real_t>(result_ptr[14]),
         // static_cast<real_t>(result_ptr[12])); 	result_ptr[16] = FluxDensity(hotspot.SpectralDensity(tStep,
@@ -325,7 +326,7 @@ std::tuple<py::array_t<double>, int> calculateHotspotOrbit(const std::vector<rea
     try {
         main_metric = getMetric(metric, x[1]);
     } catch (const std::invalid_argument &e) {
-        infra_context.logger_.error(e.what());
+        infra_context.logger_.error("{}", e.what());
         return {py::array_t<double>(), StatusCode::INVALID_ARGUMENT};
     }
     view_ptr = std::make_unique<View<real_t>>(*main_metric, R, inclination, rotation);
@@ -343,12 +344,12 @@ std::tuple<py::array_t<double>, int> calculateHotspotOrbit(const std::vector<rea
     real_t x0 = last_position[1] * abs(sin(last_position[2])) * cos(last_position[3]),
            z0 = last_position[1] * cosTheta(last_position[2]);
     if (gr_time_delay) {
-        if (int status = view_ptr->Trace(last_position, TimeSystem::T, last_view_info, HOTSPOT_TRACE_ABS_ACC,
+        if (int status = view_ptr->trace(last_position, TimeSystem::T, last_view_info, HOTSPOT_TRACE_ABS_ACC,
                                          HOTSPOT_TRACE_REL_ACC, calculate_magnification, false, infra_context);
             status != StatusCode::SUCCESS) {
             // PrintlnError("Initially trace star Error!");
             auto numpy = File(FileFormat::NUMPY,
-                              fmt::format("log/hotspot/metric_{}/mode_{}/trace/{}", metric, mode,
+                              std::format("log/hotspot/metric_{}/mode_{}/trace/{}", metric, mode,
                                           std::chrono::duration_cast<std::chrono::milliseconds>(
                                               std::chrono::system_clock::now().time_since_epoch())
                                               .count()),
@@ -374,7 +375,7 @@ std::tuple<py::array_t<double>, int> calculateHotspotOrbit(const std::vector<rea
 #ifdef SBODY_RELEASE
         if (auto now = std::chrono::steady_clock::now(); now - t_start > std::chrono::seconds(TIME_OUT_SECONDS)) {
             // py::print("CalculateHSOrbit() timeout!");
-            // auto numpy = NumPy(fmt::format("log/hotspot/metric_{}/mode_{}/timeout/{}", metric, mode,
+            // auto numpy = NumPy(std::format("log/hotspot/metric_{}/mode_{}/timeout/{}", metric, mode,
             // chrono::duration_cast<chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()),
             // {static_cast<size_t>(x.size())}); for (int j = 0; j < x.size(); ++j) 	numpy.Save(x.at(j));
             return {hotspotExit(x, infra_context), StatusCode::COMPUTATION_TIMEOUT};
@@ -434,7 +435,7 @@ py::array_t<double> calculateHotspotEnergyAngularMomentumAndMinimumRadius(const 
     try {
         main_metric = getMetric(metric, x[1]);
     } catch (const std::invalid_argument &e) {
-        infra_context.logger_.error(e.what());
+        infra_context.logger_.error("{}", e.what());
         return py::array_t<double>();
     }
     Hotspot<real_t> hotspot = initializeHotspot(unit, *main_metric, x, 1, infra_context);
@@ -466,18 +467,17 @@ double hotspotFluxChi2(std::vector<real_t> &x, int metric, std::vector<real_t> &
     try {
         main_metric = getMetric(metric, x.at(1));
     } catch (const std::invalid_argument &e) {
-        infra_context.logger_.error(e.what());
+        infra_context.logger_.error("{}", e.what());
         return std::numeric_limits<double>::infinity();
     }
     Hotspot<real_t> hotspot(*main_metric, TimeSystem::TAU, DynamicalSystem::LAGRANGIAN, HOTSPOT_TRACE_ABS_ACC,
                             HOTSPOT_TRACE_REL_ACC, x.at(0), x.at(1), x.at(2) * unit.s, x.at(3) * unit.s, false);
     double chi2 = 0.;
     for (size_t i = 0; i < obs_flux.size(); ++i)
-        chi2 +=
-            power2((fluxDensity(hotspot.spectralDensity(intrinsic_time.at(i), obs_doppler_factor.at(i)),
-                               obs_magnification.at(i)) -
-                    obs_flux.at(i)) /
-                   flux_sigma.at(i));
+        chi2 += power2(
+            (fluxDensity(hotspot.spectralDensity(intrinsic_time.at(i), obs_doppler_factor.at(i)), obs_magnification.at(i)) -
+             obs_flux.at(i)) /
+            flux_sigma.at(i));
     return chi2;
 }
 
@@ -557,7 +557,7 @@ py::array_t<double> fastTrace(const real_t r_observer, const real_t theta_observ
                                       theta_target, phi_target, alpha, beta, photon, photon_time, HOTSPOT_TRACE_ABS_ACC,
                                       HOTSPOT_TRACE_REL_ACC, infra_context);
     auto res = py::array_t<double>(9);
-    copy(photon.begin(), photon.end(), res.mutable_data());
+    std::copy(photon.begin(), photon.end(), res.mutable_data());
     res.mutable_data()[8] = photon_time;
     return res;
 }
@@ -571,7 +571,7 @@ int hotspotOrbitTest(const py::array_t<double> x, int metric, int mode) {
     try {
         main_metric = getMetric(metric, x.at(1));
     } catch (const std::invalid_argument &e) {
-        infra_context.logger_.error(e.what());
+        infra_context.logger_.error("{}", e.what());
         return StatusCode::FAILURE;
     }
     int status = StatusCode::SUCCESS;
@@ -581,7 +581,7 @@ int hotspotOrbitTest(const py::array_t<double> x, int metric, int mode) {
     for (int i = 0; i < 100; ++i) {
         t_step += t_rec;
         if (status = hotspot.integratorApply(t, t_step, h); status != StatusCode::SUCCESS) {
-            infra_context.logger_.error("[!] IntegratorApply status =", status);
+            infra_context.logger_.error("[!] IntegratorApply status = {}", status);
             return StatusCode::FAILURE;
         }
         if (hotspot.position(1) < HOTSPOT_TRACE_INNER_RADIUS)
@@ -589,8 +589,8 @@ int hotspotOrbitTest(const py::array_t<double> x, int metric, int mode) {
 #ifndef SBODY_RELEASE
         hotspot.normalize();
 #endif
-        infra_context.logger_.info("r:", hotspot.position(1), "Energy:", hotspot.energy(),
-                                   "Angular Momentum:", hotspot.angularMomentum());
+        infra_context.logger_.info("r: {}, Energy: {}, Angular Momentum: {}", hotspot.position(1), hotspot.energy(),
+                                   hotspot.angularMomentum());
     }
     return StatusCode::SUCCESS;
 }

@@ -23,7 +23,6 @@
 #include <boost/numeric/ublas/lu.hpp>
 #include <boost/numeric/ublas/matrix.hpp>
 #include <boost/numeric/ublas/vector.hpp>
-#include <fmt/core.h>
 
 #include "infra/status.hpp"
 #include "math/scalar.hpp"

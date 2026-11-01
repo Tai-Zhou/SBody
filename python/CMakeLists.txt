@@ -4,7 +4,7 @@ if(WITH_PYTHON)
 
     if(pybind11_FOUND)
         pybind11_add_module(sbopy MODULE sbopy.cpp s_star.cpp hotspot.cpp shadow.cpp)
-        target_include_directories(sbopy PUBLIC ${PROJECT_SOURCE_DIR}/include ${indicators_SOURCE_DIR}/include ${fmt_SOURCE_DIR}/include ${Python3_INCLUDE_DIRS})
+        target_include_directories(sbopy PUBLIC ${PROJECT_SOURCE_DIR}/include ${indicators_SOURCE_DIR}/include ${Python3_INCLUDE_DIRS})
         target_link_libraries(sbopy PUBLIC sbody_static ${OPTIONAL_LIBS})
     else()
         set(WITH_PYTHON OFF)

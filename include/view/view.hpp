@@ -19,7 +19,6 @@
 #include <boost/numeric/odeint.hpp>
 #include <boost/numeric/ublas/matrix.hpp>
 #include <boost/numeric/ublas/vector.hpp>
-#include <fmt/core.h>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -43,6 +42,8 @@ struct TraceParameters {
         integration_system_;
     boost::numeric::ublas::bounded_vector<T, 8> &photon_;
     T &photon_time_;
+    boost::numeric::ublas::bounded_vector<T, 8> photon_hit_;
+    bool photon_hit_valid_ = false;
     const T r_, r2_;
     const T theta_obs_, sin_theta_obs_, cos_theta_obs_;
     const T r_obj_, x_obj_, y_obj_, z_obj_;
@@ -148,7 +149,7 @@ class View {
      * @param fast_trace switch of the fast trace
      * @return status
      */
-    int Trace(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem object_time,
+    int trace(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem object_time,
               boost::numeric::ublas::bounded_vector<T, 5> &record, T absolute_accuracy, T relative_accuracy,
               bool calculate_magnification, bool fast_trace_only, const InfraContext &infra_context) const {
         namespace ublas = boost::numeric::ublas;
@@ -205,7 +206,7 @@ class View {
         TraceParameters trace_parameters(metric_, photon, photon_time, r_, r2_, theta_, sin_theta_, cos_theta_, position[1],
                                          sin_theta_object, cos_theta_object, sin_phi_object, cos_phi_object, t_final_,
                                          absolute_accuracy, relative_accuracy);
-        GaussNewtonSolver<T, 2, TraceParameters<T>> alpha_beta_solver(TraceToPlane, trace_parameters);
+        GaussNewtonSolver<T, 2, TraceParameters<T>> alpha_beta_solver(traceToPlane, trace_parameters);
         if (status = alpha_beta_solver.Set(alpha_beta_initial_value); status != StatusCode::SUCCESS)
             return status;
         if (status = alpha_beta_solver.Solve(r_object * boost::math::tools::root_epsilon<double>());
@@ -234,18 +235,21 @@ class View {
         // }
         alpha = alpha_beta_solver.Root()(0);
         beta = alpha_beta_solver.Root()(1);
+        if (trace_parameters.photon_hit_valid_)
+            photon = trace_parameters.photon_hit_;
         photonInformation(position, object_time, record, photon, photon_time, alpha, beta);
         return calculate_magnification ? Magnification(position, object_time, record[4], photon, record[2])
                                        : StatusCode::SUCCESS;
     }
 
-    static int TraceToPlane(const boost::numeric::ublas::bounded_vector<T, 2> &alpha_beta,
+    static int traceToPlane(const boost::numeric::ublas::bounded_vector<T, 2> &alpha_beta,
                             boost::numeric::ublas::bounded_vector<T, 2> &delta_apparent_alpha_beta,
                             TraceParameters<T> &params) {
         // [RYT-03] formulas/ryt/ray.py
         T alpha = alpha_beta(0), beta = alpha_beta(1);
         if (!std::isfinite(alpha) || !std::isfinite(beta))
             return StatusCode::NUMERIC_ERROR;
+        params.photon_hit_valid_ = false;
         T photon_time;
         if (int status = params.metric_.initializePhoton(params.photon_, photon_time, alpha, beta, params.r_, params.r2_,
                                                          params.theta_obs_, params.sin_theta_obs_);
@@ -290,6 +294,11 @@ class View {
                 }
                 // photon in the same plane with the object
                 params.photon_time_ = photon_hit_time - params.r_;
+                params.photon_hit_ = photon_hit_state;
+                if (int status = params.metric_.hamiltonianToLagrangian(params.photon_hit_);
+                    status != StatusCode::SUCCESS)
+                    return status;
+                params.photon_hit_valid_ = true;
                 delta_apparent_alpha_beta(0) =
                     params.y_obj_ - photon_hit_state[1] * sinTheta(photon_hit_state[2]) * std::sin(photon_hit_state[3]);
                 delta_apparent_alpha_beta(1) =

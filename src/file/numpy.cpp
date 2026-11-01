@@ -12,12 +12,12 @@
 #include "file/numpy.hpp"
 
 #include <filesystem>
+#include <format>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <boost/numeric/ublas/vector.hpp>
-#include <fmt/core.h>
 
 #include "file/writer.hpp"
 
@@ -27,7 +27,7 @@ NumPy::NumPy(std::filesystem::path file_path, std::vector<std::size_t> dimension
     row_size_ = 1;
     for (int i : dimension)
         if (i < 1)
-            throw std::invalid_argument(fmt::format("NumPy file dimension error: dimension must be greater than 0, got {}", i));
+            throw std::invalid_argument(std::format("NumPy file dimension error: dimension must be greater than 0, got {}", i));
         else
             row_size_ *= i;
     write("\x93NUMPY\x01\x00\x76\x00{'descr': '<f8', 'fortran_order': False, 'shape': (                                        "

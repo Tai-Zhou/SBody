@@ -12,10 +12,10 @@
 #pragma once
 
 #include <cstdio>
+#include <format>
+#include <print>
 #include <string>
-
-#include <fmt/core.h>
-#include <fmt/format.h>
+#include <utility>
 
 // #include "Utility.hpp"
 
@@ -38,42 +38,47 @@ class Logger {
   public:
     Logger(LogLevel log_level, FILE *std_out, FILE *std_err) : log_level_(log_level), std_out_(std_out), std_err_(std_err) {}
     template <typename... T>
-    void print(std::string format, T &&...args) const {
-        fmt::print(std_out_, format, std::forward<T>(args)...);
+    void print(std::format_string<T...> format, T &&...args) const {
+        std::print(std_out_, format, std::forward<T>(args)...);
     }
     template <typename... T>
-    void println(std::string format, T &&...args) const {
-        fmt::println(std_out_, format, std::forward<T>(args)...);
+    void println(std::format_string<T...> format, T &&...args) const {
+        std::println(std_out_, format, std::forward<T>(args)...);
     }
     template <typename... T>
-    void trace(std::string format, T &&...args) const {
+    void trace(std::format_string<T...> format, T &&...args) const {
         if (log_level_ > LogLevel::TRACE || std_out_ == nullptr)
             return;
-        fmt::println(std_err_, "\033[100m[TRACE]\033[0m " + format, std::forward<T>(args)...);
+        const std::string message = std::format(format, std::forward<T>(args)...);
+        std::println(std_err_, "\033[100m[TRACE]\033[0m {}", message);
     }
     template <typename... T>
-    void debug(std::string format, T &&...args) const {
+    void debug(std::format_string<T...> format, T &&...args) const {
         if (log_level_ > LogLevel::DEBUG || std_out_ == nullptr)
             return;
-        fmt::println(std_err_, "\033[102m[DEBUG]\033[0m " + format, std::forward<T>(args)...);
+        const std::string message = std::format(format, std::forward<T>(args)...);
+        std::println(std_err_, "\033[102m[DEBUG]\033[0m {}", message);
     }
     template <typename... T>
-    void info(std::string format, T &&...args) const {
+    void info(std::format_string<T...> format, T &&...args) const {
         if (log_level_ > LogLevel::INFO || std_out_ == nullptr)
             return;
-        fmt::println(std_err_, "\033[104m[INFO]\033[0m " + format, std::forward<T>(args)...);
+        const std::string message = std::format(format, std::forward<T>(args)...);
+        std::println(std_err_, "\033[104m[INFO]\033[0m {}", message);
     }
     template <typename... T>
-    void warning(std::string format, T &&...args) const {
+    void warning(std::format_string<T...> format, T &&...args) const {
         if (log_level_ > LogLevel::WARNING || std_err_ == nullptr)
             return;
-        fmt::println(std_err_, "\033[103m[WARN]\033[0m " + format, std::forward<T>(args)...);
+        const std::string message = std::format(format, std::forward<T>(args)...);
+        std::println(std_err_, "\033[103m[WARN]\033[0m {}", message);
     }
     template <typename... T>
-    void error(std::string format, T &&...args) const {
+    void error(std::format_string<T...> format, T &&...args) const {
         if (log_level_ > LogLevel::ERROR || std_err_ == nullptr)
             return;
-        fmt::println(std_err_, "\033[101m[ERROR]\033[0m " + format, std::forward<T>(args)...);
+        const std::string message = std::format(format, std::forward<T>(args)...);
+        std::println(std_err_, "\033[101m[ERROR]\033[0m {}", message);
     }
 };
 } // namespace sbody

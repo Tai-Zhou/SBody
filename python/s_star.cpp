@@ -14,7 +14,6 @@
 #include <memory>
 
 #include <boost/algorithm/algorithm.hpp>
-#include <fmt/core.h>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
 #include <pybind11/stl_bind.h>
@@ -71,7 +70,7 @@ double CalculatePericenterTime(double mass, int metric, double fSP, double R, do
     if (metric == 0)
         t0 = position[1] * cosTheta(position[2]);
     else {
-        view_ptr->Trace(position, TimeSystem::T, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, false,
+        view_ptr->trace(position, TimeSystem::T, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, false,
                         infra_context);
         t0 = record[3] / unit.s;
     }
@@ -85,7 +84,7 @@ double CalculatePericenterTime(double mass, int metric, double fSP, double R, do
             if (metric == 0)
                 return (tStep + t0 - position[1] * cosTheta(position[2])) / unit.yr + 2002.;
             else {
-                view_ptr->Trace(position, TimeSystem::T, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
+                view_ptr->trace(position, TimeSystem::T, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
                                 infra_context);
                 return (tStep + (t0 * unit.s - record[3])) / unit.yr + 2002.;
             }
@@ -139,7 +138,7 @@ py::array_t<double> CalculateFullStarOrbit(double mass, int metric, double fSP, 
             infra_context.logger_.error("main status = {}", status);
         star_0.position(position);
         if (metric)
-            view_ptr->Trace(position, star_time, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
+            view_ptr->trace(position, star_time, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
                             infra_context);
         sphericalToCartesian(position);
         copy(position.begin(), position.end(), result_ptr);
@@ -191,7 +190,7 @@ py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, doub
     star_0.position(last_position);
     z0 = last_position[1] * cosTheta(last_position[2]);
     if (gr_time_delay) {
-        if (view_ptr->Trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
+        if (view_ptr->trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
                             infra_context) != StatusCode::SUCCESS) {
             infra_context.logger_.error("Initially trace star Error!");
             return py::array_t<double>();
@@ -221,12 +220,12 @@ py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, doub
             this_obs_time = (t + z0 - this_position[1] * cosTheta(this_position[2])) / unit.yr + 2002.;
         if (this_obs_time > obs_time.at(idx)) {
             if (gr_time_delay) {
-                if (view_ptr->Trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false,
+                if (view_ptr->trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false,
                                     true, infra_context) != StatusCode::SUCCESS) {
                     infra_context.logger_.error("Trace last_position Error!");
                     return py::array_t<double>();
                 }
-                if (view_ptr->Trace(this_position, star_time, this_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false,
+                if (view_ptr->trace(this_position, star_time, this_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false,
                                     true, infra_context) != StatusCode::SUCCESS) {
                     infra_context.logger_.error("Trace this_position Error!");
                     return py::array_t<double>();
@@ -248,7 +247,7 @@ py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, doub
                 if (ray_tracing) {
                     cartesianToSpherical(cartesian_position);
                     last_position = cartesian_position;
-                    if (view_ptr->Trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC,
+                    if (view_ptr->trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC,
                                         false, true, infra_context) != StatusCode::SUCCESS) {
                         infra_context.logger_.error("Trace star position Error!");
                         return py::array_t<double>();
