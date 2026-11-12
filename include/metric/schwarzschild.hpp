@@ -105,14 +105,14 @@ class Schwarzschild : public Metric<T> {
         const T delta_phi = std::atan2(sin_observer_object, cos_observer_object);
         const T u0 = 1. / r_observer, u1 = 1. / r_object, u12 = u1 * u1;
         const T g11_1 = 1. - 2. * u1;
+        photon(1) = r_object;
+        photon(2) = theta_object;
+        photon(3) = phi_object;
+        photon(4) = g11_1 / (1. - 2. * u0); // dt/d\tau = 1. when r = r_observer
         if (delta_phi == 0.) {
             alpha = 0.;
             beta = 0.;
             photon(0) = (r_object - r_observer + 4. * log(r_object * u0) + 4. * (u1 - u0)) * r_observer / (r_observer - 2.);
-            photon(1) = r_object;
-            photon(2) = theta_object;
-            photon(3) = phi_object;
-            photon(4) = r_object * (r_observer - 2.) / (r_observer * (r_object - 2.));
             photon(5) = (r_object - 2.) * u1;
             photon(6) = 0.;
             photon(7) = 0.;
@@ -256,10 +256,6 @@ class Schwarzschild : public Metric<T> {
                                                cubic_roots[0] - 0.5, T{1.}, -cubic_roots[0], T{1.})) /
                 impact_root_value;
         }
-        photon(1) = r_object;
-        photon(2) = theta_object;
-        photon(3) = phi_object;
-        photon(4) = g11_1 / (1. - 2. * u0); // dt/d\tau = 1. when r = r_observer
         if (delta_phi > turning_phi) {
             photon(5) = -g11_1 * squareRoot(1. - g11_1 * u12 * impact_root_value2);
         } else {
