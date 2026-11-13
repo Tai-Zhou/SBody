@@ -1,5 +1,5 @@
 /**
- * @file s_star.cpp
+ * @file star.cpp
  * @author Tai Zhou
  * @brief
  * @version 0.1
@@ -36,10 +36,10 @@ using namespace sbody;
 
 constexpr double M_SUN_RG_IN_PARSEC_MAS = 1.0 / (20896825544594.496 * mas_in_rad);
 
-constexpr double S_STAR_TRACE_ABS_ACC = 1e-12;
-constexpr double S_STAR_TRACE_REL_ACC = 1e-12;
+constexpr double STAR_TRACE_ABS_ACC = 1e-12;
+constexpr double STAR_TRACE_REL_ACC = 1e-12;
 
-double CalculatePericenterTime(double mass, int metric, double fSP, double R, double t_apo, double a, double e,
+double calculatePericenterTime(double mass, int metric, double fSP, double R, double t_apo, double a, double e,
                                double inclination, double ascending_node, double periapsis) {
     Unit unit(mass);
     R *= unit.pc;
@@ -58,7 +58,7 @@ double CalculatePericenterTime(double mass, int metric, double fSP, double R, do
         view_ptr = make_unique<View<double>>(*main_metric, R, 0., 0.);
     }
     auto star_0 =
-        Particle(*main_metric, TimeSystem::T, DynamicalSystem::LAGRANGIAN, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false);
+        Particle(*main_metric, TimeSystem::T, DynamicalSystem::LAGRANGIAN, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false);
     if (metric == 2)
         star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, M_PI, 0., 0.);
     else
@@ -70,8 +70,7 @@ double CalculatePericenterTime(double mass, int metric, double fSP, double R, do
     if (metric == 0)
         t0 = position[1] * cosTheta(position[2]);
     else {
-        view_ptr->trace(position, TimeSystem::T, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, false,
-                        infra_context);
+        view_ptr->trace(position, TimeSystem::T, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, false, infra_context);
         t0 = record[3] / unit.s;
     }
     int status = 0;
@@ -84,7 +83,7 @@ double CalculatePericenterTime(double mass, int metric, double fSP, double R, do
             if (metric == 0)
                 return (tStep + t0 - position[1] * cosTheta(position[2])) / unit.yr + 2002.;
             else {
-                view_ptr->trace(position, TimeSystem::T, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
+                view_ptr->trace(position, TimeSystem::T, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true,
                                 infra_context);
                 return (tStep + (t0 * unit.s - record[3])) / unit.yr + 2002.;
             }
@@ -94,7 +93,7 @@ double CalculatePericenterTime(double mass, int metric, double fSP, double R, do
     }
 }
 
-py::array_t<double> CalculateFullStarOrbit(double mass, int metric, double fSP, double R, double tp, double a, double e,
+py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, double R, double tp, double a, double e,
                                            double inclination, double ascending_node, double periapsis, double t1) {
     Unit unit(mass);
     R *= unit.pc;
@@ -102,7 +101,7 @@ py::array_t<double> CalculateFullStarOrbit(double mass, int metric, double fSP, 
     inclination *= M_PI / 180.;
     ascending_node *= M_PI / 180.;
     periapsis *= M_PI / 180.;
-    size_t tStepNumber = 1000;
+    std::size_t tStepNumber = 1000;
     double t = (tp - 2002.) * unit.yr - M_PI * sqrt(power3(a)), tStep = 0., tRec = (t1 - 2002.) * unit.yr / tStepNumber;
     unique_ptr<Metric<double>> main_metric;
     unique_ptr<View<double>> view_ptr;
@@ -116,7 +115,7 @@ py::array_t<double> CalculateFullStarOrbit(double mass, int metric, double fSP, 
         view_ptr = make_unique<View<double>>(*main_metric, R, 0., 0.);
     }
     TimeSystem star_time = TimeSystem::T;
-    Particle<double> star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC,
+    Particle<double> star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC,
                             false);
     if (metric == 2)
         star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, M_PI, 0., 0.);
@@ -138,8 +137,7 @@ py::array_t<double> CalculateFullStarOrbit(double mass, int metric, double fSP, 
             infra_context.logger_.error("main status = {}", status);
         star_0.position(position);
         if (metric)
-            view_ptr->trace(position, star_time, record, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
-                            infra_context);
+            view_ptr->trace(position, star_time, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true, infra_context);
         sphericalToCartesian(position);
         copy(position.begin(), position.end(), result_ptr);
         record[3] /= unit.s;
@@ -155,7 +153,7 @@ py::array_t<double> CalculateFullStarOrbit(double mass, int metric, double fSP, 
     return result.reshape({tStepNumber, 14UL});
 }
 
-py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, double R, double tp, double a, double e,
+py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, double R, double tp, double a, double e,
                                        double inclination, double ascending_node, double periapsis, bool ray_tracing,
                                        bool gr_time_delay, const py::array_t<double> obs_time) {
     Unit unit(mass);
@@ -179,7 +177,7 @@ py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, doub
         view_ptr = make_unique<View<double>>(*main_metric, R, M_PI_4, 0.);
     }
     TimeSystem star_time = TimeSystem::T;
-    Particle star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false);
+    Particle star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false);
     double z0, t0, last_obs_time = 2002., this_obs_time;
     ublas::bounded_vector<double, 8> last_position, this_position, cartesian_position;
     ublas::bounded_vector<double, 5> last_view_info, this_view_info;
@@ -190,7 +188,7 @@ py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, doub
     star_0.position(last_position);
     z0 = last_position[1] * cosTheta(last_position[2]);
     if (gr_time_delay) {
-        if (view_ptr->trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false, true,
+        if (view_ptr->trace(last_position, star_time, last_view_info, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true,
                             infra_context) != StatusCode::SUCCESS) {
             infra_context.logger_.error("Initially trace star Error!");
             return py::array_t<double>();
@@ -206,7 +204,7 @@ py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, doub
     if (status = star_0.integratorApply(t, 0., h); status != 0)
         py::print("[!] IntegratorApply status =", status);
     h = 1.;
-    size_t idx = 0, size = obs_time.size();
+    std::size_t idx = 0, size = obs_time.size();
     auto result = py::array_t<double>(size * 14);
     double *result_ptr = result.mutable_data();
     while (true) {
@@ -220,12 +218,12 @@ py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, doub
             this_obs_time = (t + z0 - this_position[1] * cosTheta(this_position[2])) / unit.yr + 2002.;
         if (this_obs_time > obs_time.at(idx)) {
             if (gr_time_delay) {
-                if (view_ptr->trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false,
+                if (view_ptr->trace(last_position, star_time, last_view_info, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false,
                                     true, infra_context) != StatusCode::SUCCESS) {
                     infra_context.logger_.error("Trace last_position Error!");
                     return py::array_t<double>();
                 }
-                if (view_ptr->trace(this_position, star_time, this_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC, false,
+                if (view_ptr->trace(this_position, star_time, this_view_info, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false,
                                     true, infra_context) != StatusCode::SUCCESS) {
                     infra_context.logger_.error("Trace this_position Error!");
                     return py::array_t<double>();
@@ -247,8 +245,8 @@ py::array_t<double> CalculateStarOrbit(double mass, int metric, double fSP, doub
                 if (ray_tracing) {
                     cartesianToSpherical(cartesian_position);
                     last_position = cartesian_position;
-                    if (view_ptr->trace(last_position, star_time, last_view_info, S_STAR_TRACE_ABS_ACC, S_STAR_TRACE_REL_ACC,
-                                        false, true, infra_context) != StatusCode::SUCCESS) {
+                    if (view_ptr->trace(last_position, star_time, last_view_info, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false,
+                                        true, infra_context) != StatusCode::SUCCESS) {
                         infra_context.logger_.error("Trace star position Error!");
                         return py::array_t<double>();
                     }
@@ -289,7 +287,7 @@ double StarChi2(py::array_t<double> x, int metric, int gr_switch, py::array_t<do
         x.mutable_at(7) = 1.;
         gr_switch = 0;
     }
-    auto obs_data = CalculateStarOrbit(x.at(0), metric, x.at(7), x.at(3), x.at(13), x.at(8), x.at(9), x.at(10), x.at(11),
+    auto obs_data = calculateStarOrbit(x.at(0), metric, x.at(7), x.at(3), x.at(13), x.at(8), x.at(9), x.at(10), x.at(11),
                                        x.at(12), gr_switch > 0, (gr_switch & 4) > 0, obs_time);
     double redshift_prob = 0., ra_prob = 0., dec_prob = 0.;
     const int size = obs_redshift.size();
@@ -332,7 +330,7 @@ double StarChi2(py::array_t<double> x, int metric, int gr_switch, py::array_t<do
             py::print("[!] ra_prob is NaN");
         if (isnan(dec_prob))
             py::print("[!] dec_prob is NaN");
-        auto obs_data_test = CalculateStarOrbit(x.at(0), metric, x.at(7), x.at(3), x.at(13), x.at(8), x.at(9), x.at(10),
+        auto obs_data_test = calculateStarOrbit(x.at(0), metric, x.at(7), x.at(3), x.at(13), x.at(8), x.at(9), x.at(10),
                                                 x.at(11), x.at(12), gr_switch > 0, (gr_switch & 4) > 0, obs_time);
         for (int i = 0; i < 14; ++i)
             py::print(x.at(i));
@@ -340,16 +338,16 @@ double StarChi2(py::array_t<double> x, int metric, int gr_switch, py::array_t<do
     return chi2;
 }
 
-void bindSStarModule(py::module_ &m) {
-    m.def("CalculatePericenterTime", &CalculatePericenterTime, R"pbdoc(
+void bindStarModule(py::module_ &m) {
+    m.def("CalculatePericenterTime", &calculatePericenterTime, R"pbdoc(
 		Get observed pericenter time.
 	)pbdoc");
 
-    m.def("CalculateFullStarOrbit", &CalculateFullStarOrbit, R"pbdoc(
+    m.def("CalculateFullStarOrbit", &calculateFullStarOrbit, R"pbdoc(
 		Get trajectory, redshift, apparent position with orbital parameters
 	)pbdoc");
 
-    m.def("CalculateStarOrbit", &CalculateStarOrbit, R"pbdoc(
+    m.def("CalculateStarOrbit", &calculateStarOrbit, R"pbdoc(
 		Get trajectory, redshift, apparent position with orbital parameters
 	)pbdoc");
 

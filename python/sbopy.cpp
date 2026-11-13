@@ -26,20 +26,22 @@ constexpr LogLevel SBOPY_LOG_LEVEL = LogLevel::OFF;
 constexpr FILE *SBOPY_STD_OUT = nullptr;
 constexpr FILE *SBOPY_STD_ERR = nullptr;
 
-void bindSStarModule(py::module_ &m);
+void bindDiskModule(py::module_ &m);
 void bindHotspotModule(py::module_ &m);
 void bindShadowModule(py::module_ &m);
+void bindStarModule(py::module_ &m);
+void bindTraceModule(py::module_ &m);
 
 std::vector<real_t> convertFromNumpyDoubleArray(py::array_t<double> array) {
     std::vector<real_t> result(array.size());
-    for (ssize_t i = 0; i < array.size(); ++i)
+    for (std::size_t i = 0; i < array.size(); ++i)
         result[i] = array.at(i);
     return result;
 }
 
 std::vector<uint8_t> convertFromNumpyBoolArray(py::array_t<bool> array) {
     std::vector<uint8_t> result(array.size());
-    for (ssize_t i = 0; i < array.size(); ++i)
+    for (std::size_t i = 0; i < array.size(); ++i)
         result[i] = array.at(i) ? 1 : 0;
     return result;
 }
@@ -54,7 +56,7 @@ class EmceeTestClass {
   public:
     EmceeTestClass(py::array_t<double> mean, py::array_t<double> std)
         : mean_x_(mean.at(0)), mean_y_(mean.at(1)), std_x_(std.at(0)), std_y_(std.at(1)) {};
-    double LogProb(py::array_t<double> theta) const {
+    double logProb(py::array_t<double> theta) const {
         return -0.5 * (power2((theta.at(0) - mean_x_) / std_x_) + power2((theta.at(1) - mean_y_) / std_y_));
     }
 };
@@ -81,16 +83,18 @@ class NumpyTestClass {
 
 PYBIND11_MODULE(sbopy, m) {
     m.doc() = R"pbdoc(
-        Pybind11 example plugin
-        -----------------------
-        .. currentmodule:: cmake_example
-        .. autosummary::
-           :toctree: _generate
-           add
-           subtract
+        Python bindings for SBody scientific calculations.
+
+        The module exposes orbital, photon-tracing, shadow, disk, and special-function
+        interfaces implemented by the SBody C++ library.
     )pbdoc";
 
     m.attr("__version__") = SBODY_VERSION;
+#ifdef SBODY_RELEASE
+    m.attr("__build_type__") = "Release";
+#else
+    m.attr("__build_type__") = "NonRelease";
+#endif
 
     py::enum_<StatusCode>(m, "StatusCode")
         .value("SUCCESS", StatusCode::SUCCESS)
@@ -122,26 +126,29 @@ PYBIND11_MODULE(sbopy, m) {
     py::class_<InfraContext>(m, "InfraContext").def(py::init<LogLevel>(), py::arg("log_level") = SBOPY_LOG_LEVEL);
 
     py::class_<EmceeTestClass>(m, "EmceeTestClass")
-        .def(py::init<py::array_t<double>, py::array_t<double>>())
-        .def("log_prob", &EmceeTestClass::LogProb);
+        .def(py::init<py::array_t<double>, py::array_t<double>>(), py::arg("mean"), py::arg("std"))
+        .def("log_prob", &EmceeTestClass::logProb, py::arg("theta"),
+             R"pbdoc(Calculate the Gaussian log probability for a two-dimensional parameter vector.)pbdoc");
 
     py::class_<NumpyTestClass>(m, "NumpyTestClass")
-        .def(py::init<py::array_t<double>, std::array<std::vector<double>, 2>>())
-        .def("print", &NumpyTestClass::print);
+        .def(py::init<py::array_t<double>, std::array<std::vector<double>, 2>>(), py::arg("data"), py::arg("vec_data"))
+        .def("print", &NumpyTestClass::print, R"pbdoc(Print the stored NumPy data.)pbdoc");
 
-    bindSStarModule(m);
+    // bindDiskModule(m);
     bindHotspotModule(m);
     bindShadowModule(m);
+    bindStarModule(m);
+    bindTraceModule(m);
 
-    m.def("elliptic_integral", &ellipticIntegral<double>, R"pbdoc(
-		Elliptic Integral
-	)pbdoc");
+    m.def("elliptic_integral", &ellipticIntegral<double>, py::arg("p5"), py::arg("y"), py::arg("x"), py::arg("a5"),
+          py::arg("b5"), py::arg("a1"), py::arg("b1"), py::arg("a2"), py::arg("b2"), py::arg("a3"), py::arg("b3"),
+          py::arg("a4") = 1., py::arg("b4") = 0., R"pbdoc(Evaluate the elliptic integral for five real roots.)pbdoc");
 
-    m.def("elliptic_integral_2_complex", &ellipticIntegral2Complex<double>, R"pbdoc(
-		Elliptic Integral with 2 complex roots
-	)pbdoc");
+    m.def("elliptic_integral_2_complex", &ellipticIntegral2Complex<double>, py::arg("p5"), py::arg("y"), py::arg("x"),
+          py::arg("a5"), py::arg("b5"), py::arg("f"), py::arg("g"), py::arg("h"), py::arg("a1"), py::arg("b1"),
+          py::arg("a4") = 1., py::arg("b4") = 0., R"pbdoc(Evaluate the elliptic integral with two complex roots.)pbdoc");
 
-    m.def("elliptic_integral_4_complex", &ellipticIntegral4Complex<double>, R"pbdoc(
-		Elliptic Integral with 4 complex roots
-	)pbdoc");
+    m.def("elliptic_integral_4_complex", &ellipticIntegral4Complex<double>, py::arg("p5"), py::arg("y"), py::arg("x"),
+          py::arg("a5"), py::arg("b5"), py::arg("f1"), py::arg("g1"), py::arg("h1"), py::arg("f2"), py::arg("g2"),
+          py::arg("h2"), R"pbdoc(Evaluate the elliptic integral with four complex roots.)pbdoc");
 }
