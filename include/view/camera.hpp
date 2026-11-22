@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include "infra/log.hpp"
+#include <stdexcept>
+
 #include <boost/numeric/odeint.hpp>
 #include <boost/numeric/ublas/vector.hpp>
 
@@ -20,6 +21,7 @@
 #endif
 
 #include "infra/infra_context.hpp"
+#include "infra/log.hpp"
 #include "infra/status.hpp"
 #include "object/object.hpp"
 #include "view/view.hpp"
@@ -32,6 +34,7 @@ class Camera : public View<T> {
     const T half_angle_;
     std::vector<boost::numeric::ublas::bounded_vector<T, 8>> initial_positions_;
     std::vector<T> initial_times_;
+    std::vector<T> observed_energies_;
     std::vector<std::vector<T>> screen_;
 
   public:
@@ -45,9 +48,10 @@ class Camera : public View<T> {
      * @param file_name
      */
     Camera(const Metric<T> &metric, std::size_t pixel, T half_angle, T r, T theta, T iota)
-        : View<T>(metric, r, theta, iota), pixel_(pixel), half_angle_(half_angle) {
-        screen_ = std::vector<std::vector<T>>(pixel, std::vector<T>(pixel));
-        initial_positions_ = std::vector<boost::numeric::ublas::bounded_vector<T, 8>>(pixel * pixel);
+        : View<T>(metric, r, theta, iota), pixel_(pixel), half_angle_(half_angle), initial_positions_(pixel * pixel),
+          initial_times_(pixel * pixel), observed_energies_(pixel * pixel), screen_(pixel, std::vector<T>(pixel)) {
+        if (!this->integration_system_)
+            throw std::logic_error("Camera tracing requires Hamiltonian photon integration");
         const T pixel_size = 2. * half_angle * r / pixel, t1 = r + 100.;
         boost::numeric::odeint::controlled_runge_kutta<
             boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>>>
@@ -59,6 +63,7 @@ class Camera : public View<T> {
 #pragma omp parallel for
         for (int p = pixel * pixel - 1; p >= 0; --p) {
             this->metric_.normalizeNullGeodesic(initial_positions_[p], 1.);
+            observed_energies_[p] = this->observedPhotonEnergy(initial_positions_[p]);
             this->metric_.lagrangianToHamiltonian(initial_positions_[p]);
             boost::numeric::odeint::integrate_adaptive(integration_stepper, this->integration_system_, initial_positions_[p],
                                                        initial_times_[p], t1, -1.0);
@@ -86,9 +91,13 @@ class Camera : public View<T> {
             while (status <= 0 && t > t1) {
                 std::copy(photon.begin(), photon.end(), last.begin());
                 integration_stepper.try_step(this->integration_system_, photon, t, h);
-                for (auto object_pointer : object_list)
-                    if (object_pointer->hit(photon, last))
-                        screen_[i][j] = object_pointer->dopplerFactor(photon, TimeSystem::T); // FIXME: if multi objects
+                for (auto object_pointer : object_list) {
+                    if (!object_pointer->hit(photon, last))
+                        continue;
+                    auto hit_photon = photon;
+                    if (this->metric_.hamiltonianToLagrangian(hit_photon) == StatusCode::SUCCESS && observed_energies_[p] > 0.)
+                        screen_[i][j] = object_pointer->photonEnergy(hit_photon, TimeSystem::T) / observed_energies_[p];
+                }
                 if (screen_[i][j] > boost::math::tools::root_epsilon<T>())
                     break;
             }

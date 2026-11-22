@@ -47,33 +47,12 @@ class Object {
     virtual bool hit(const bounded_vector<T, 8> &current, const bounded_vector<T, 8> &last) const = 0;
 
     /**
-     * @brief
-     * \f[z=\frac{E_\mathrm{obj}}{E_\mathrm{obs}}-1\f]
-     * where
-     * \f[E_\mathrm{obj}=-g_{\mu\nu}u_\mathrm{ph}^\mu u_\mathrm{obj}^\nu\f]
-     * For the distant observer, the equation is the same. With the tetrad velocity \f$u_\mathrm{obs}=(1,0,0,0)\f$ and metric
-     * \f[
-     * 	g_\mathrm{obs}=
-     * 	\begin{pmatrix}
-     * 		-1 & 0 & 0 & 0 \\
-     * 		0  & 1 & 0 & 0 \\
-     * 		0  & 0 & 1 & 0 \\
-     * 		0  & 0 & 0 & 1
-     * 	\end{pmatrix},
-     * \f]
-     * the energy of the photon can be simplified to
-     * \f[
-     * 	E_\mathrm{obs}=u_\mathrm{ph}^0.
-     * \f]
+     * @brief Return the energy of the photon in the local rest frame of the object.
      *
      * @param photon 8 dimensional information of photon
      * @param photon_time
      * @return T
      */
-    virtual T dopplerFactor(const boost::numeric::ublas::bounded_vector<T, 8> &photon,
-                            TimeSystem photon_time) const = 0;
-    T redshift(const boost::numeric::ublas::bounded_vector<T, 8> &photon, TimeSystem photon_time) const {
-        return 1. / dopplerFactor(photon, photon_time);
-    }
+    virtual T photonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &photon, TimeSystem photon_time) const = 0;
 };
 } // namespace sbody

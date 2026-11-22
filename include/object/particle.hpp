@@ -403,14 +403,14 @@ class Particle : public Object<T> {
     }
 
     /**
-     * @brief Return the Doppler factor \f$g=1/(1+z)=E_\text{obs}/E_\text{emit}\f$.
+     * @brief Return the photon energy in the local rest frame of the particle.
      *
      * @param photon
      * @param photon_time
      * @return T
      */
-    T dopplerFactor(const boost::numeric::ublas::bounded_vector<T, 8> &photon, TimeSystem photon_time) const override {
-        return this->metric_.dopplerFactor(position_, photon, time_, photon_time);
+    T photonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &photon, TimeSystem photon_time) const override {
+        return this->metric_.photonEnergy(position_, photon, time_, photon_time);
     }
 
     int metricTensor(boost::numeric::ublas::bounded_matrix<T, 4, 4> &metric) const {
@@ -481,8 +481,14 @@ class Hotspot : public Particle<T> {
     // [OBS-04] formulas/obs/obs.py
     T spectralDensity(T t, T doppler_factor) const {
         T intrinsic_time = this->time_ == TimeSystem::T ? this->position_[0] : t;
-        return luminosity_ * pow(doppler_factor, spectral_index_) *
-               exp(-0.5 * power2((intrinsic_time - luminosity_mu_) / luminosity_sigma_));
+        return spectralDensityAtProperTime(intrinsic_time, doppler_factor, spectral_index_, luminosity_, luminosity_mu_,
+                                           luminosity_sigma_);
+    }
+
+    // [OBS-04] formulas/obs/obs.py
+    static T spectralDensityAtProperTime(T proper_time, T doppler_factor, T spectral_index, T luminosity, T peak_time,
+                                         T width) {
+        return luminosity * pow(doppler_factor, spectral_index) * exp(-0.5 * power2((proper_time - peak_time) / width));
     }
 };
 } // namespace sbody

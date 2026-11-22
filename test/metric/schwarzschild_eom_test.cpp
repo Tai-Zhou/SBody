@@ -1,10 +1,10 @@
 /**
  * @file schwarzschild_eom_test.cpp
  * @author Tai Zhou
- * @brief Structural tests for ORB-15: the six TimeSystem::T Lagrangian equations of motion
- *        preserve their defining invariants under numerical integration
+ * @brief Structural tests for ORB-15 and ORB-23: the TimeSystem::T Lagrangian and Hamiltonian
+ *        equations of motion preserve their defining invariants under numerical integration
  * @version 0.1
- * @date 2026-10-19
+ * @date 2026-10-21
  *
  * @copyright Copyright (c) 2026
  *
@@ -74,13 +74,22 @@ State makeState(double radius, double angle, double radial_velocity, double angu
 
 using System = std::function<void(const State &, State &, double)>;
 
-System makeSystem(MotionMode motion) {
+System makeSystem(MotionMode motion, DynamicalSystem dynamics = DynamicalSystem::LAGRANGIAN) {
     System system;
     const Schwarzschild<double> metric;
-    if (metric.getIntegrationSystem(system, TimeSystem::T, DynamicalSystem::LAGRANGIAN, motion) !=
-        StatusCode::SUCCESS)
+    if (metric.getIntegrationSystem(system, TimeSystem::T, dynamics, motion) != StatusCode::SUCCESS)
         throw std::runtime_error("Schwarzschild::getIntegrationSystem failed");
     return system;
+}
+
+State makePhoton() {
+    State photon;
+    double photon_time;
+    const Schwarzschild<double> metric;
+    if (metric.initializePhoton(photon, photon_time, 0.1, 0.2, 6., 36., 1., std::sin(1.)) !=
+        StatusCode::SUCCESS)
+        throw std::runtime_error("Schwarzschild::initializePhoton failed");
+    return photon;
 }
 
 struct Drift {
@@ -126,6 +135,51 @@ void integrateAndCheck(MotionMode motion, const State &initial, bool check_norma
         BOOST_REQUIRE_LT(drift.cylindrical_radius, MAX_DRIFT);
 }
 
+struct HamiltonianInvariants {
+    double null_condition;
+    double pt;
+    double pphi;
+    double carter;
+};
+
+HamiltonianInvariants hamiltonianInvariants(const Schwarzschild<double> &metric, const State &state) {
+    State lagrangian = state;
+    if (metric.hamiltonianToLagrangian(lagrangian) != StatusCode::SUCCESS)
+        throw std::runtime_error("Schwarzschild::hamiltonianToLagrangian failed");
+    const double radius = lagrangian[1], angle = lagrangian[2], dlambda_dt = lagrangian[4];
+    const double f = 1. - 2. / radius, sin_angle = std::sin(angle);
+    const double null_condition =
+        (-f + lagrangian[5] * lagrangian[5] / f +
+         (radius * lagrangian[6]) * (radius * lagrangian[6]) +
+         (radius * sin_angle * lagrangian[7]) * (radius * sin_angle * lagrangian[7])) /
+        (dlambda_dt * dlambda_dt);
+    return {
+        null_condition,
+        state[4] - 1.,
+        state[7],
+        state[6] * state[6] + std::cos(angle) * std::cos(angle) / (sin_angle * sin_angle) * state[7] * state[7],
+    };
+}
+
+struct HamiltonianDrift {
+    HamiltonianInvariants initial;
+    double null_condition = 0.;
+    double pt = 0.;
+    double pphi = 0.;
+    double carter = 0.;
+
+    explicit HamiltonianDrift(const HamiltonianInvariants &initial_invariants) : initial(initial_invariants) {}
+
+    void operator()(const State &state, double) {
+        const Schwarzschild<double> metric;
+        const HamiltonianInvariants current = hamiltonianInvariants(metric, state);
+        null_condition = std::max(null_condition, std::abs(current.null_condition - initial.null_condition));
+        pt = std::max(pt, std::abs(current.pt - initial.pt));
+        pphi = std::max(pphi, std::abs(current.pphi - initial.pphi));
+        carter = std::max(carter, std::abs(current.carter - initial.carter));
+    }
+};
+
 } // namespace
 
 BOOST_AUTO_TEST_CASE(TestGeodesic) {
@@ -162,6 +216,36 @@ BOOST_AUTO_TEST_CASE(TestCylindricalFixedEnergy) {
     integrateAndCheck(MotionMode::CYLINDRICAL_FIXED_ENERGY,
                       makeState(RADIUS, ANGLE, RADIAL_VELOCITY, angular_velocity, AZIMUTHAL_VELOCITY), true, true,
                       true, true);
+}
+
+BOOST_AUTO_TEST_CASE(TestHamiltonianNullGeodesic) {
+    const Schwarzschild<double> metric;
+    State photon = makePhoton();
+    BOOST_REQUIRE_EQUAL(metric.lagrangianToHamiltonian(photon), StatusCode::SUCCESS);
+    HamiltonianDrift drift(hamiltonianInvariants(metric, photon));
+    BOOST_REQUIRE_SMALL(drift.initial.null_condition, 1e-12);
+    odeint::integrate_const(odeint::runge_kutta4<State>(),
+                            makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN), photon, 0., 0.2,
+                            1e-3, drift);
+    BOOST_REQUIRE_LT(drift.null_condition, MAX_DRIFT);
+    BOOST_REQUIRE_LT(drift.pt, MAX_DRIFT);
+    BOOST_REQUIRE_LT(drift.pphi, MAX_DRIFT);
+    BOOST_REQUIRE_LT(drift.carter, MAX_DRIFT);
+}
+
+BOOST_AUTO_TEST_CASE(TestHamiltonianMatchesLagrangian) {
+    const Schwarzschild<double> metric;
+    State lagrangian = makePhoton();
+    State hamiltonian = lagrangian;
+    BOOST_REQUIRE_EQUAL(metric.lagrangianToHamiltonian(hamiltonian), StatusCode::SUCCESS);
+    odeint::integrate_const(odeint::runge_kutta4<State>(), makeSystem(MotionMode::GEODESIC), lagrangian, 0., 0.1,
+                            1e-3);
+    odeint::integrate_const(odeint::runge_kutta4<State>(),
+                            makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN), hamiltonian, 0., 0.1,
+                            1e-3);
+    BOOST_REQUIRE_EQUAL(metric.hamiltonianToLagrangian(hamiltonian), StatusCode::SUCCESS);
+    for (int index = 0; index < 8; ++index)
+        BOOST_CHECK_SMALL(hamiltonian[index] - lagrangian[index], 1e-8);
 }
 
 BOOST_AUTO_TEST_CASE(TestDomainGuards) {

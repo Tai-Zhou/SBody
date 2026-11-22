@@ -4,8 +4,9 @@ set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_FLAGS_DEBUG "-O0 -g -Wall -Wextra -Wshadow -Wuninitialized")
-set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "-O1 -g -fsanitize=address -fno-optimize-sibling-calls")
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native -fomit-frame-pointer -fno-math-errno -fno-trapping-math -DNDEBUG")
+# Keep RelWithDebInfo on the Release code path and add debug symbols only.
+set(CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELEASE} -g")
 
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread -fPIC")
@@ -13,7 +14,7 @@ endif()
 
 add_compile_definitions(SBODY_PRECISION=0)
 
-if(CMAKE_BUILD_TYPE STREQUAL Release)
+if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
     add_compile_definitions(SBODY_RELEASE)
 else()
     add_compile_definitions(BOOST_UBLAS_CHECK_RANGE)

@@ -61,10 +61,11 @@ class PostNewtonian : public Metric<T> {
     int hamiltonianToLagrangian([[maybe_unused]] boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
         return StatusCode::NOT_IMPLEMENTED;
     }
-    int fastTrace(const T r_observer, [[maybe_unused]] const T theta_observer, const T sin_theta_observer,
+    int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer,
                   const T cos_theta_observer, const T r_object, const T theta_object, const T phi_object, T &alpha, T &beta,
                   boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy, T relative_accuracy,
-                  const InfraContext &infra_context) const override {
+                  const InfraContext &infra_context,
+                  boost::numeric::ublas::bounded_vector<T, 8> *observer_photon = nullptr) const override {
         const T sin_theta_object = sinTheta(theta_object);
         photon[1] = r_object * sin_theta_object * std::cos(phi_object);
         photon[2] = r_object * sin_theta_object * std::sin(phi_object);
@@ -78,9 +79,15 @@ class PostNewtonian : public Metric<T> {
         photon[4] = 1.;
         const T distance_1 = 1. / photon[0];
         photon[5] = dx * distance_1;
-        photon[6] = photon[2] * distance_1;
+        photon[6] = -photon[2] * distance_1;
         photon[7] = dz * distance_1;
         cartesianToSpherical(photon);
+        if (observer_photon) {
+            T observer_time;
+            const T radial_direction = (dx * sin_theta_observer + dz * cos_theta_observer) / r_observer;
+            return this->initializePhoton(*observer_photon, observer_time, alpha, beta, r_observer, power2(r_observer),
+                                          theta_observer, sin_theta_observer, radial_direction);
+        }
         return StatusCode::SUCCESS;
     }
     T energy(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time, DynamicalSystem dynamics) const override {
@@ -129,9 +136,11 @@ class PostNewtonian : public Metric<T> {
         throw std::invalid_argument(
             std::format("{}#{} {}: only LAGRANGIAN with TimeSystem::T is supported", __FILE__, __LINE__, __func__));
     }
-    T dopplerFactor(const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                    const boost::numeric::ublas::bounded_vector<T, 8> &photon_position, TimeSystem object_time,
-                    TimeSystem photon_time) const override {
+    // PN uses three-dimensional velocities and a unit ray direction. The energy is
+    // relative to that measured by a static observer at infinity.
+    T photonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                   const boost::numeric::ublas::bounded_vector<T, 8> &photon_position, TimeSystem object_time,
+                   TimeSystem photon_time) const override {
         namespace ublas = boost::numeric::ublas;
         if (object_time == TimeSystem::T && photon_time == TimeSystem::T) {
             const T delta_epsilon = 1. - 2. / y[1];
@@ -163,6 +172,8 @@ class PostNewtonian : public Metric<T> {
                                                 boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
+        if (dynamics == DynamicalSystem::HAMILTONIAN)
+            return StatusCode::NOT_IMPLEMENTED;
         if (time != TimeSystem::T || dynamics != DynamicalSystem::LAGRANGIAN || motion != MotionMode::GEODESIC) {
             throw std::logic_error("PostNewtonian::getIntegrationSystem() invaild");
         }
@@ -210,6 +221,8 @@ class PN1 : public PostNewtonian<T> {
                                                 boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
+        if (dynamics == DynamicalSystem::HAMILTONIAN)
+            return StatusCode::NOT_IMPLEMENTED;
         if (time != TimeSystem::T || dynamics != DynamicalSystem::LAGRANGIAN || motion != MotionMode::GEODESIC) {
             throw std::logic_error("PN1::getIntegrationSystem() invaild");
         }

@@ -317,20 +317,6 @@ T sphericalAngle(T sin_theta_x, T cos_theta_x, T sin_theta_y, T cos_theta_y, T d
 template <typename T>
 void rotationAngleOfPerpendicularCoordiante(T sin_theta_observer, T cos_theta_observer, T sin_theta0, T cos_theta0, T sin_phi0,
                                             T cos_phi0, T &iota, T &sin_iota, T &cos_iota, T &phi1) {
-    if (cos_theta_observer == cos_theta0 && cos_phi0 == 1.0) {
-        phi1 = 0.0;
-        iota = 0.0;
-        sin_iota = 0.0;
-        cos_iota = 1.0;
-        return;
-    }
-    if (cos_theta_observer == -cos_theta0 && cos_phi0 == -1.0) {
-        phi1 = M_PI;
-        iota = 0.0;
-        sin_iota = 0.0;
-        cos_iota = 1.0;
-        return;
-    }
     const T x = sin_theta0 * cos_phi0;
     const T y = sin_theta0 * sin_phi0;
     // const T z = cos_theta0;
@@ -338,6 +324,13 @@ void rotationAngleOfPerpendicularCoordiante(T sin_theta_observer, T cos_theta_ob
     // const T y1 = y;
     const T z1 = -cos_theta_observer * x + sin_theta_observer * cos_theta0;
     const T yz1 = std::hypot(y, z1); // yz1 >= 0.0
+    if (yz1 <= 64. * boost::math::tools::epsilon<T>()) {
+        phi1 = x1 >= 0. ? 0. : boost::math::constants::pi<T>();
+        iota = 0.0;
+        sin_iota = 0.0;
+        cos_iota = 1.0;
+        return;
+    }
     sin_iota = z1 / yz1;
     cos_iota = y / yz1;
     iota = std::atan2(sin_iota, cos_iota);
@@ -373,11 +366,11 @@ void rotateSphericalAxisWithIota(T sin_theta_observer, T cos_theta_observer, T s
     sin_theta1 = std::hypot(x1, y2);
     cos_theta1 = z1 * cos_iota - y * sin_iota;
     theta1 = std::atan2(sin_theta1, cos_theta1);
-    sin_phi1 = y2 / sin_theta1;
-    cos_phi1 = x1 / sin_theta1;
     phi1 = std::atan2(y2, x1);
     if (phi1 < 0.0)
         phi1 += boost::math::constants::two_pi<T>();
+    sin_phi1 = std::sin(phi1);
+    cos_phi1 = std::cos(phi1);
 }
 
 // [MET-11] formulas/met/metric.py

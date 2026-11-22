@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <boost/algorithm/algorithm.hpp>
@@ -34,13 +35,28 @@
 #include "metric/metric.hpp"
 
 namespace sbody {
+/**
+ * @brief One sampled point on a traced photon path.
+ *
+ * The photon state uses Lagrangian coordinates and TimeSystem::T. In
+ * particular, photon[0] is the affine parameter and photon[4] is
+ * d(affine parameter)/dt.
+ */
+template <typename T>
+struct PhotonPathPoint {
+    /// Coordinate time along the path.
+    T coordinate_time;
+    /// Photon position and velocity in Lagrangian coordinates.
+    boost::numeric::ublas::bounded_vector<T, 8> photon;
+};
+
 template <typename T>
 struct TraceParameters {
     const Metric<T> &metric_;
     std::function<void(const boost::numeric::ublas::bounded_vector<T, 8> &, boost::numeric::ublas::bounded_vector<T, 8> &,
                        const T)>
         integration_system_;
-    boost::numeric::ublas::bounded_vector<T, 8> &photon_;
+    boost::numeric::ublas::bounded_vector<T, 8> &observer_photon_;
     T &photon_time_;
     boost::numeric::ublas::bounded_vector<T, 8> photon_hit_;
     bool photon_hit_valid_ = false;
@@ -50,10 +66,10 @@ struct TraceParameters {
     const T t_final_;
     const T absolute_accuracy_;
     const T relative_accuracy_;
-    TraceParameters(const Metric<T> &metric, boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T r, T r2,
-                    T theta_obs, T sin_theta_obs, T cos_theta_obs, T r_obj, T sin_theta_obj, T cos_theta_obj, T sin_phi_obj,
-                    T cos_phi_obj, T t_final, T absolute_accuracy, T relative_accuracy)
-        : metric_(metric), photon_(photon), photon_time_(photon_time), r_(r), r2_(r2), theta_obs_(theta_obs),
+    TraceParameters(const Metric<T> &metric, boost::numeric::ublas::bounded_vector<T, 8> &observer_photon, T &photon_time, T r,
+                    T r2, T theta_obs, T sin_theta_obs, T cos_theta_obs, T r_obj, T sin_theta_obj, T cos_theta_obj,
+                    T sin_phi_obj, T cos_phi_obj, T t_final, T absolute_accuracy, T relative_accuracy)
+        : metric_(metric), observer_photon_(observer_photon), photon_time_(photon_time), r_(r), r2_(r2), theta_obs_(theta_obs),
           sin_theta_obs_(sin_theta_obs), cos_theta_obs_(cos_theta_obs), r_obj_(r_obj),
           x_obj_(r_obj * sin_theta_obj * cos_phi_obj), y_obj_(r_obj * sin_theta_obj * sin_phi_obj),
           z_obj_(r_obj * cos_theta_obj), t_final_(t_final), absolute_accuracy_(absolute_accuracy),
@@ -88,6 +104,19 @@ class View {
     boost::numeric::ublas::bounded_vector<T, 8> position_;
     /// time limit for the integration of photons.
     const T t_final_;
+
+    T observedPhotonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &photon) const {
+        if (sin_theta_ >= boost::math::tools::root_epsilon<T>())
+            return metric_.photonEnergy(position_, photon, TimeSystem::T, TimeSystem::T);
+        // At the pole the ray and the observer can use different meridians.
+        auto observer = position_;
+        const T delta_phi = observer[3] - photon[3];
+        observer[2] = photon[2];
+        observer[3] = photon[3];
+        observer[6] = position_[6] * std::cos(delta_phi);
+        observer[7] = position_[6] * std::sin(delta_phi) * cosTheta(observer[2]) / sinTheta(observer[2]);
+        return metric_.photonEnergy(observer, photon, TimeSystem::T, TimeSystem::T);
+    }
 
   public:
     /**
@@ -154,22 +183,28 @@ class View {
               bool calculate_magnification, bool fast_trace_only, const InfraContext &infra_context) const {
         namespace ublas = boost::numeric::ublas;
         T alpha, beta;
-        ublas::bounded_vector<T, 8> photon;
+        ublas::bounded_vector<T, 8> photon, observer_photon;
         T photon_time;
         int status = StatusCode::SUCCESS;
         try {
-            status = metric_.fastTrace(r_, theta_, sin_theta_, cos_theta_, position[1], position[2], position[3], alpha, beta,
-                                       photon, photon_time, absolute_accuracy, relative_accuracy, infra_context);
+            status =
+                metric_.fastTrace(r_, theta_, sin_theta_, cos_theta_, position[1], position[2], position[3], alpha, beta,
+                                  photon, photon_time, absolute_accuracy, relative_accuracy, infra_context, &observer_photon);
         } catch (...) {
             status = StatusCode::FAILURE;
         }
         if (status == StatusCode::SUCCESS) {
-            photonInformation(position, object_time, record, photon, photon_time, alpha, beta);
-            return calculate_magnification ? Magnification(position, object_time, record[4], photon, record[2])
+            status = photonInformation(position, object_time, record, photon, photon_time, alpha, beta,
+                                       observedPhotonEnergy(observer_photon));
+            if (status != StatusCode::SUCCESS)
+                return status;
+            return calculate_magnification ? magnification(position, object_time, record[4], photon, record[2])
                                            : StatusCode::SUCCESS;
         }
         if (fast_trace_only)
             return status;
+        if (!integration_system_)
+            return StatusCode::NOT_IMPLEMENTED;
         const T r_object = position[1], sin_theta_object = sinTheta(position[2]), cos_theta_object = cosTheta(position[2]),
                 sin_phi_object = std::sin(position[3]), cos_phi_object = std::cos(position[3]);
         if (r_object <= 3.) {
@@ -203,9 +238,9 @@ class View {
             alpha_beta_initial_value(0) = effective_radius * alpha_coefficient;
             alpha_beta_initial_value(1) = effective_radius * beta_coefficient;
         }
-        TraceParameters trace_parameters(metric_, photon, photon_time, r_, r2_, theta_, sin_theta_, cos_theta_, position[1],
-                                         sin_theta_object, cos_theta_object, sin_phi_object, cos_phi_object, t_final_,
-                                         absolute_accuracy, relative_accuracy);
+        TraceParameters trace_parameters(metric_, observer_photon, photon_time, r_, r2_, theta_, sin_theta_, cos_theta_,
+                                         position[1], sin_theta_object, cos_theta_object, sin_phi_object, cos_phi_object,
+                                         t_final_, absolute_accuracy, relative_accuracy);
         GaussNewtonSolver<T, 2, TraceParameters<T>> alpha_beta_solver(traceToPlane, trace_parameters);
         if (status = alpha_beta_solver.Set(alpha_beta_initial_value); status != StatusCode::SUCCESS)
             return status;
@@ -235,11 +270,92 @@ class View {
         // }
         alpha = alpha_beta_solver.Root()(0);
         beta = alpha_beta_solver.Root()(1);
-        if (trace_parameters.photon_hit_valid_)
-            photon = trace_parameters.photon_hit_;
-        photonInformation(position, object_time, record, photon, photon_time, alpha, beta);
-        return calculate_magnification ? Magnification(position, object_time, record[4], photon, record[2])
+        if (!trace_parameters.photon_hit_valid_)
+            return StatusCode::NUMERIC_ERROR;
+        photon = trace_parameters.photon_hit_;
+        status = photonInformation(position, object_time, record, photon, photon_time, alpha, beta,
+                                   observedPhotonEnergy(observer_photon));
+        if (status != StatusCode::SUCCESS)
+            return status;
+        return calculate_magnification ? magnification(position, object_time, record[4], photon, record[2])
                                        : StatusCode::SUCCESS;
+    }
+
+    /**
+     * @brief Trace a photon path by retaining accepted dense-output steps.
+     *
+     * The returned path starts at the target at coordinate time zero and ends
+     * at the observer after one positive lookback time. Consecutive accepted
+     * adaptive steps are retained directly; no additional uniform or
+     * physically weighted resampling is applied.
+     *
+     * @param target_photon target photon state in Lagrangian coordinates and TimeSystem::T
+     * @param propagation_time positive coordinate time from the target to the observer
+     * @param absolute_accuracy absolute integration accuracy
+     * @param relative_accuracy relative integration accuracy
+     * @param results output photon path
+     * @return status
+     */
+    int photonPath(const boost::numeric::ublas::bounded_vector<T, 8> &target_photon, T propagation_time, T absolute_accuracy,
+                   T relative_accuracy, std::vector<PhotonPathPoint<T>> &results) const {
+        namespace ublas = boost::numeric::ublas;
+        if (!std::isfinite(propagation_time) || propagation_time <= 0.)
+            return StatusCode::INVALID_ARGUMENT;
+        for (const T value : target_photon)
+            if (!std::isfinite(value))
+                return StatusCode::INVALID_ARGUMENT;
+
+        ublas::bounded_vector<T, 8> photon = target_photon;
+        if (int status = metric_.normalizeNullGeodesic(photon, std::abs(target_photon[4])); status != StatusCode::SUCCESS)
+            return status;
+        if (int status = metric_.lagrangianToHamiltonian(photon); status != StatusCode::SUCCESS)
+            return status;
+
+        auto integration_stepper = boost::numeric::odeint::make_dense_output(
+            absolute_accuracy, relative_accuracy, boost::numeric::odeint::runge_kutta_dopri5<ublas::bounded_vector<T, 8>>());
+        integration_stepper.initialize(photon, 0., 0.01 * target_photon[1]);
+        T last_theta = photon[2], time_upper = 0.;
+        std::vector<PhotonPathPoint<T>> trajectory;
+        trajectory.push_back({0., photon});
+        bool hit_observer = false;
+        constexpr std::size_t MAX_PATH_STEPS = 1'000'000;
+        std::size_t step_count = 0;
+
+        for (; time_upper < propagation_time && step_count < MAX_PATH_STEPS; ++step_count) {
+            try {
+                integration_stepper.do_step(integration_system_);
+            } catch (const std::exception &) {
+                return StatusCode::FAILURE;
+            }
+            time_upper = integration_stepper.current_time();
+            const ublas::bounded_vector<T, 8> &photon_state = integration_stepper.current_state();
+            if (!std::isfinite(photon_state[1]) || photon_state[1] <= 2.)
+                return StatusCode::FALL_INTO_BLACK_HOLE;
+
+            if (time_upper >= propagation_time) {
+                ublas::bounded_vector<T, 8> photon_hit;
+                integration_stepper.calc_state(propagation_time, photon_hit);
+                trajectory.push_back({propagation_time, photon_hit});
+                hit_observer = true;
+                break;
+            }
+
+            denseStepperMapTheta(integration_stepper, last_theta);
+            trajectory.push_back({integration_stepper.current_time(), integration_stepper.current_state()});
+        }
+        if (!hit_observer)
+            return step_count >= MAX_PATH_STEPS ? StatusCode::MAX_ITERATIONS_EXCEEDED : StatusCode::NUMERIC_ERROR;
+
+        std::vector<PhotonPathPoint<T>> output;
+        output.reserve(trajectory.size());
+        for (const PhotonPathPoint<T> &point : trajectory) {
+            ublas::bounded_vector<T, 8> lagrangian_photon = point.photon;
+            if (int status = metric_.hamiltonianToLagrangian(lagrangian_photon); status != StatusCode::SUCCESS)
+                return status;
+            output.push_back({point.coordinate_time, std::move(lagrangian_photon)});
+        }
+        results = std::move(output);
+        return StatusCode::SUCCESS;
     }
 
     static int traceToPlane(const boost::numeric::ublas::bounded_vector<T, 2> &alpha_beta,
@@ -251,11 +367,13 @@ class View {
             return StatusCode::NUMERIC_ERROR;
         params.photon_hit_valid_ = false;
         T photon_time;
-        if (int status = params.metric_.initializePhoton(params.photon_, photon_time, alpha, beta, params.r_, params.r2_,
-                                                         params.theta_obs_, params.sin_theta_obs_);
+        if (int status = params.metric_.initializePhoton(params.observer_photon_, photon_time, alpha, beta, params.r_,
+                                                         params.r2_, params.theta_obs_, params.sin_theta_obs_);
             status != StatusCode::SUCCESS)
             return status;
-        params.metric_.lagrangianToHamiltonian(params.photon_);
+        auto integration_photon = params.observer_photon_;
+        if (int status = params.metric_.lagrangianToHamiltonian(integration_photon); status != StatusCode::SUCCESS)
+            return status;
         T h = -0.01 * params.r_, last_h;
 #ifdef SBODY_RELEASE
         auto wall_clock_start_time = std::chrono::steady_clock::now();
@@ -263,8 +381,8 @@ class View {
         auto integration_stepper = boost::numeric::odeint::make_dense_output(
             params.absolute_accuracy_, params.relative_accuracy_,
             boost::numeric::odeint::runge_kutta_dopri5<boost::numeric::ublas::bounded_vector<T, 8>>());
-        integration_stepper.initialize(params.photon_, photon_time, h);
-        T photon_last_theta = params.photon_[2], photon_hit_time, photon_hit_time_lower_bound,
+        integration_stepper.initialize(integration_photon, photon_time, h);
+        T photon_last_theta = integration_photon[2], photon_hit_time, photon_hit_time_lower_bound,
           photon_hit_time_upper_bound = photon_time;
         while (photon_hit_time_upper_bound > params.t_final_) {
             try {
@@ -295,8 +413,7 @@ class View {
                 // photon in the same plane with the object
                 params.photon_time_ = photon_hit_time - params.r_;
                 params.photon_hit_ = photon_hit_state;
-                if (int status = params.metric_.hamiltonianToLagrangian(params.photon_hit_);
-                    status != StatusCode::SUCCESS)
+                if (int status = params.metric_.hamiltonianToLagrangian(params.photon_hit_); status != StatusCode::SUCCESS)
                     return status;
                 params.photon_hit_valid_ = true;
                 delta_apparent_alpha_beta(0) =
@@ -330,11 +447,15 @@ class View {
     // [OBS-01] formulas/obs/obs.py
     int photonInformation(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem object_time,
                           boost::numeric::ublas::bounded_vector<T, 5> &record,
-                          const boost::numeric::ublas::bounded_vector<T, 8> &photon, T photon_time, T alpha, T beta) const {
-        record(0) = alpha * cos_iota_ - beta * sin_iota_;                                // alpha
-        record(1) = beta * cos_iota_ + alpha * sin_iota_;                                // beta
-        record(2) = metric_.dopplerFactor(position, photon, object_time, TimeSystem::T); // Doppler factor g=1/(1+z)
-        record(3) = photon_time;                                                         // look back time
+                          const boost::numeric::ublas::bounded_vector<T, 8> &photon, T photon_time, T alpha, T beta,
+                          T observed_energy) const {
+        const T emitted_energy = metric_.photonEnergy(position, photon, object_time, TimeSystem::T);
+        if (!std::isfinite(observed_energy) || observed_energy <= 0. || !std::isfinite(emitted_energy) || emitted_energy <= 0.)
+            return StatusCode::NUMERIC_ERROR;
+        record(0) = alpha * cos_iota_ - beta * sin_iota_; // alpha
+        record(1) = beta * cos_iota_ + alpha * sin_iota_; // beta
+        record(2) = observed_energy / emitted_energy;     // Doppler factor g
+        record(3) = photon_time;                          // lookback time
         return StatusCode::SUCCESS;
     }
 
@@ -349,8 +470,10 @@ class View {
      * @return int
      */
     // [OBS-02] formulas/obs/obs.py
-    int Magnification(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem object_time, T &magnification,
+    int magnification(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem object_time, T &magnification,
                       const boost::numeric::ublas::bounded_vector<T, 8> &photon, T doppler_factor) const {
+        if (!integration_system_)
+            return StatusCode::NOT_IMPLEMENTED;
         namespace ublas = boost::numeric::ublas;
         boost::numeric::odeint::controlled_runge_kutta<
             boost::numeric::odeint::runge_kutta_fehlberg78<ublas::bounded_vector<T, 8>>>
@@ -459,7 +582,7 @@ class View {
      * @param file_name file name.
      * @return status
      */
-    int Shadow(std::string file_name, const InfraContext &infra_context) const {
+    int shadow(std::string file_name, const InfraContext &infra_context) const {
         boost::numeric::odeint::controlled_runge_kutta<
             boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>>>
             integration_stepper;

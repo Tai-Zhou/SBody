@@ -11,8 +11,10 @@
 
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <format>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -35,9 +37,9 @@ int particleMotion(RuntimeConfig<T> &config) {
     auto wall_time_start = std::chrono::steady_clock::now();
     int t_step_number = config.t_step_number_;
     int metric = 1;
-    size_t Hamiltonian = 0;
-    size_t PN = 1;
-    size_t ray = 1;
+    std::size_t Hamiltonian = 0;
+    std::size_t PN = 1;
+    std::size_t ray = 1;
     int rest_mass = 1;
     bool display_progress = true;
     std::string store_format = "NumPy";
@@ -50,13 +52,13 @@ int particleMotion(RuntimeConfig<T> &config) {
     T a = 4.999960135538237, e = 0.884649, inclination = M_PI * 134.567 / 180., periapsis = M_PI * 66.263 / 180.,
       ascending_node = M_PI * 228.171 / 180., true_anomaly = M_PI;
     T input_parameter[10];
-    std::unique_ptr<View<T>> viewPtr;
-    std::unique_ptr<std::thread> shadowPtr;
+    std::unique_ptr<View<T>> view_ptr;
+    std::unique_ptr<std::thread> shadow_ptr;
     std::unique_ptr<Camera<T>> camera_ptr;
     std::unique_ptr<std::thread> lens_ptr;
-    T tFinal = config.t_final_ * unit.s;
-    tFinal = 18 * unit.yr;
-    T t = 8.3564958220072 * unit.yr, tStep = 0., tRec = tFinal / t_step_number;
+    T t_final = config.t_final_ * unit.s;
+    t_final = 18 * unit.yr;
+    T t = 8.3564958220072 * unit.yr, tStep = 0., tRec = t_final / t_step_number;
     if (metric == 0)
         ray = 0;
     std::unique_ptr<Metric<T>> main_metric = createMetric(config.metric_, config.metric_params_);
@@ -79,9 +81,9 @@ int particleMotion(RuntimeConfig<T> &config) {
         // unit.pc, inc, std::format("view
         // conical({:f},{:f},{:f},{:f},{:f})[{:f},{:f}]", a, inclination, periapsis,
         // e, ascending_node, inc, eps));
-        viewPtr = std::make_unique<View<T>>(*main_metric, 8180. * unit.pc, inc, eps);
+        view_ptr = std::make_unique<View<T>>(*main_metric, 8180. * unit.pc, inc, eps);
         if (ray & 4)
-            shadowPtr = std::make_unique<std::thread>(&View<T>::Shadow, viewPtr.get(), "shadow", std::ref(infra_context));
+            shadow_ptr = std::make_unique<std::thread>(&View<T>::shadow, view_ptr.get(), "shadow", std::ref(infra_context));
     }
     if (ray & 10) {
         camera_ptr = std::make_unique<Camera<T>>(*main_metric, 1000, 5e-2, 1.e3, inc, eps);
@@ -120,9 +122,13 @@ int particleMotion(RuntimeConfig<T> &config) {
         star_0.position(position);
         if (Hamiltonian)
             main_metric->hamiltonianToLagrangian(position);
-        if (ray & 1)
-            viewPtr->trace(position, star_time, view_info, config.absolute_accuracy_, config.relative_accuracy_, true, false,
-                           infra_context);
+        if ((ray & 1) && view_ptr->trace(position, star_time, view_info, config.absolute_accuracy_, config.relative_accuracy_,
+                                         true, false, infra_context) == StatusCode::SUCCESS) {
+            view_info[2] = T{1} / view_info[2];
+            view_info[3] /= unit.s;
+        } else {
+            std::fill(view_info.begin(), view_info.end(), std::numeric_limits<T>::quiet_NaN());
+        }
         if (ray & 2)
             camera_ptr->Trace(object_pointer_collector, infra_context);
         sphericalToCartesian(position);
@@ -131,7 +137,6 @@ int particleMotion(RuntimeConfig<T> &config) {
         rec.save(star_0.energy());
         rec.save(star_0.angularMomentum());
         rec.save(star_0.carterConstant());
-        view_info[3] /= unit.s;
         rec.save(view_info);
         if (display_progress)
             infra_context.progress_bar_->setProgress(0, i * stepPercent);
@@ -145,7 +150,7 @@ int particleMotion(RuntimeConfig<T> &config) {
     if (ray & 2)
         camera_ptr->Save("camera");
     if (ray & 4)
-        shadowPtr->join();
+        shadow_ptr->join();
     if (ray & 8)
         lens_ptr->join();
     return StatusCode::SUCCESS;

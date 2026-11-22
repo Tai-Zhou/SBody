@@ -41,7 +41,7 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
     int Set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
         namespace ublas = boost::numeric::ublas;
         this->x_ = x;
-        if (int status = this->ScaleX(); status != StatusCode::SUCCESS)
+        if (int status = this->scaleX(); status != StatusCode::SUCCESS)
             return status;
         for (uint i = 0; i < N; ++i)
             f_norm_weight_(i) = 1. / (boost::math::tools::root_epsilon<T>() + std::abs(this->f_(i)));
@@ -75,7 +75,7 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
                 this->dx_ *= trust_radius_ / dx_norm;
             x_trial_ = this->x_ - this->dx_;
             bool scaled = false;
-            if (status = this->ScaleX(x_trial_, f_trial_, scaled); status != StatusCode::SUCCESS)
+            if (status = this->scaleX(x_trial_, f_trial_, scaled); status != StatusCode::SUCCESS)
                 return status;
             if (scaled) {
                 this->dx_ = this->x_ - x_trial_;

@@ -9,6 +9,7 @@
  *
  */
 
+#include <algorithm>
 #include <cassert>
 #include <csignal>
 #include <memory>
@@ -136,12 +137,17 @@ py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, 
         if (status > 0)
             infra_context.logger_.error("main status = {}", status);
         star_0.position(position);
-        if (metric)
-            view_ptr->trace(position, star_time, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true, infra_context);
+        if (view_ptr &&
+            view_ptr->trace(position, star_time, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true, infra_context) ==
+                StatusCode::SUCCESS) {
+            record[2] = 1. / record[2];
+            record[3] /= unit.s;
+            std::copy_n(record.begin(), 4, result_ptr + 10);
+        } else {
+            std::fill_n(result_ptr + 10, 4, NAN);
+        }
         sphericalToCartesian(position);
         copy(position.begin(), position.end(), result_ptr);
-        record[3] /= unit.s;
-        copy(record.begin(), record.end(), result_ptr + 10);
         result_ptr[8] = t / unit.s;
         const double delta_epsilon = 1. - 2. / hypot(result_ptr[1], result_ptr[2], result_ptr[3]);
         result_ptr[9] = ((1. - result_ptr[7] / sqrt(delta_epsilon)) /
@@ -235,8 +241,11 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
                 copy(cartesian_position.begin(), cartesian_position.end(), result_ptr);
                 result_ptr[8] =
                     linearInterpolation(obs_time.at(idx), last_gr_obs_time, this_gr_obs_time, tStep - tRec, tStep) / unit.s;
-                linearInterpolation(obs_time.at(idx), last_gr_obs_time, this_gr_obs_time, last_view_info, this_view_info,
-                                    result_ptr + 10);
+                last_view_info[2] = 1. / last_view_info[2];
+                this_view_info[2] = 1. / this_view_info[2];
+                for (std::size_t column = 0; column < 4; ++column)
+                    result_ptr[10 + column] = linearInterpolation(obs_time.at(idx), last_gr_obs_time, this_gr_obs_time,
+                                                                  last_view_info[column], this_view_info[column]);
             } else {
                 interpolateSphericalPositionToCartesian(obs_time.at(idx), last_obs_time, this_obs_time, last_position,
                                                         this_position, cartesian_position);
@@ -250,8 +259,9 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
                         infra_context.logger_.error("Trace star position Error!");
                         return py::array_t<double>();
                     }
+                    last_view_info[2] = 1. / last_view_info[2];
                     last_view_info[3] /= unit.s;
-                    copy(last_view_info.begin(), last_view_info.end(), result_ptr + 10);
+                    std::copy_n(last_view_info.begin(), 4, result_ptr + 10);
                 }
                 if (metric == 2) {
                     cartesianToSpherical(cartesian_position);

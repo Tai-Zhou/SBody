@@ -87,8 +87,8 @@ tracePhotonPath(const real_t r_observer, const real_t theta_observer, const real
     return {coordinates, photon_states, StatusCode::SUCCESS};
 }
 
-std::tuple<double, int> photonDopplerFactor(const py::array_t<double, py::array::c_style> object_position,
-                                            const py::array_t<double, py::array::c_style> photon_position) {
+std::tuple<double, int> photonEnergy(const py::array_t<double, py::array::c_style> object_position,
+                                    const py::array_t<double, py::array::c_style> photon_position) {
     if (object_position.ndim() != 1 || object_position.size() != 8 || photon_position.ndim() != 1 ||
         photon_position.size() != 8)
         return {std::numeric_limits<double>::quiet_NaN(), StatusCode::INVALID_ARGUMENT};
@@ -99,8 +99,8 @@ std::tuple<double, int> photonDopplerFactor(const py::array_t<double, py::array:
         object[index] = object_position.at(index);
         photon[index] = photon_position.at(index);
     }
-    const double doppler_factor = Schwarzschild<real_t>().dopplerFactor(object, photon, TimeSystem::T, TimeSystem::T);
-    return {doppler_factor, std::isfinite(doppler_factor) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR};
+    const double energy = Schwarzschild<real_t>().photonEnergy(object, photon, TimeSystem::T, TimeSystem::T);
+    return {energy, std::isfinite(energy) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR};
 }
 
 void bindTraceModule(py::module_ &m) {
@@ -111,6 +111,6 @@ void bindTraceModule(py::module_ &m) {
         "trace_photon_path", &tracePhotonPath, py::arg("r_observer"), py::arg("theta_observer"), py::arg("iota"),
         py::arg("target_photon"), py::arg("propagation_time"), py::arg("absolute_accuracy"), py::arg("relative_accuracy"),
         R"pbdoc(Return photon coordinates and states at accepted adaptive integration steps in Schwarzschild spacetime.)pbdoc");
-    m.def("photon_doppler_factor", &photonDopplerFactor, py::arg("object_position"), py::arg("photon_position"),
-          R"pbdoc(Return the photon Doppler factor g = E_obs/E_emit and a status code.)pbdoc");
+    m.def("photon_energy", &photonEnergy, py::arg("object_position"), py::arg("photon_position"),
+          R"pbdoc(Return the photon energy measured in the object's rest frame and a status code.)pbdoc");
 }

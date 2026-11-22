@@ -15,12 +15,10 @@
 #include <fstream>
 
 namespace sbody {
-Writer::Writer(const std::filesystem::path &file_path, std::ios::openmode mode) {
-    if (file_path.stem().empty()) {
-        null_output_ = true;
+Writer::Writer(const std::filesystem::path &file_path, std::ios::openmode mode) : null_output_(file_path.stem().empty()) {
+    if (null_output_)
         return;
-    }
-    if (std::filesystem::path dir = file_path.parent_path(); !std::filesystem::exists(dir))
+    if (const auto dir = file_path.parent_path(); !dir.empty() && !std::filesystem::exists(dir))
         std::filesystem::create_directories(dir);
     file_buffer_.open(file_path, mode);
     if (!file_buffer_.is_open()) {
@@ -28,7 +26,7 @@ Writer::Writer(const std::filesystem::path &file_path, std::ios::openmode mode) 
     }
     file_buffer_.exceptions(std::ios::failbit | std::ios::badbit);
 }
-Writer::~Writer() { file_buffer_.close(); }
+Writer::~Writer() = default;
 void Writer::seekP(std::streamoff offset, std::ios_base::seekdir dir) {
     if (!null_output_)
         file_buffer_.seekp(offset, dir);

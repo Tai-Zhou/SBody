@@ -84,10 +84,10 @@ GslBlock
 Math
 ====
 
-.. doxygenfunction:: sbody::Dot(const double[], const double[], size_t);
+.. doxygenfunction:: sbody::Dot(const double[], const double[], std::size_t);
    :no-link:
 
-.. doxygenfunction:: sbody::Dot(const double[], size_t);
+.. doxygenfunction:: sbody::Dot(const double[], std::size_t);
    :no-link:
 
 .. doxygenfunction:: sbody::Norm
@@ -108,16 +108,16 @@ Math
 .. doxygenfunction:: sbody::RotateAroundAxis
    :no-link:
 
-.. doxygenfunction:: sbody::CartesianToSpherical(const double[], double[], size_t)
+.. doxygenfunction:: sbody::CartesianToSpherical(const double[], double[], std::size_t)
    :no-link:
 
-.. doxygenfunction:: sbody::CartesianToSpherical(double[], size_t)
+.. doxygenfunction:: sbody::CartesianToSpherical(double[], std::size_t)
    :no-link:
 
-.. doxygenfunction:: sbody::SphericalToCartesian(const double[], double[], size_t)
+.. doxygenfunction:: sbody::SphericalToCartesian(const double[], double[], std::size_t)
    :no-link:
 
-.. doxygenfunction:: sbody::SphericalToCartesian(double[], size_t)
+.. doxygenfunction:: sbody::SphericalToCartesian(double[], std::size_t)
    :no-link:
 
 .. doxygenfunction:: sbody::OppositeSign
@@ -135,7 +135,7 @@ Math
 .. doxygenfunction:: sbody::LinearInterpolation(double, double, double, double, double)
    :no-link:
 
-.. doxygenfunction:: sbody::LinearInterpolation(double, double, double, const double[], const double[], double[], size_t)
+.. doxygenfunction:: sbody::LinearInterpolation(double, double, double, const double[], const double[], double[], std::size_t)
    :no-link:
 
 .. doxygenfunction:: sbody::InterpolateSphericalPositionToCartesian

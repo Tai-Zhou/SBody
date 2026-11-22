@@ -125,13 +125,13 @@ class NonlinearSystemSolver {
     int Eval(const boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f) {
         return function_(x, f, function_parameters_);
     }
-    int ScaleX() {
+    int scaleX() {
         int status;
         for (status = Eval(x_, f_); status == StatusCode::SCALING_REQUIRED; status = Eval(x_, f_))
             x_ *= f_(0);
         return status;
     }
-    int ScaleX(bool &scaled) {
+    int scaleX(bool &scaled) {
         int status;
         for (status = Eval(x_, f_); status == StatusCode::SCALING_REQUIRED; status = Eval(x_, f_)) {
             x_ *= f_(0);
@@ -139,13 +139,13 @@ class NonlinearSystemSolver {
         }
         return status;
     }
-    int ScaleX(boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f) {
+    int scaleX(boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f) {
         int status;
         for (status = Eval(x, f); status == StatusCode::SCALING_REQUIRED; status = Eval(x, f))
             x *= f(0);
         return status;
     }
-    int ScaleX(boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f, bool &scaled) {
+    int scaleX(boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f, bool &scaled) {
         int status;
         for (status = Eval(x, f); status == StatusCode::SCALING_REQUIRED; status = Eval(x, f)) {
             x *= f(0);
@@ -355,7 +355,7 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
         directional_num_ = 1;
         delta_angle_ = boost::math::constants::two_thirds_pi<T>();
         central_angle_ = 0.;
-        if (int status = this->ScaleX(this->x_, this->f_); status != StatusCode::SUCCESS)
+        if (int status = this->scaleX(this->x_, this->f_); status != StatusCode::SUCCESS)
             return status;
         trust_radius_ =
             std::max(T{1.}, ublas::norm_2(this->x_) / ublas::norm_2(this->f_)) * boost::math::tools::root_epsilon<T>();
@@ -372,7 +372,7 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
             T delta_x = effective_radius * std::cos(central_angle_), delta_y = effective_radius * std::sin(central_angle_);
             x_trial_(0) = this->x_(0) + delta_x;
             x_trial_(1) = this->x_(1) + delta_y;
-            if (status = this->ScaleX(x_trial_, f_trial_); status != StatusCode::SUCCESS)
+            if (status = this->scaleX(x_trial_, f_trial_); status != StatusCode::SUCCESS)
                 return status;
             if (min_norm = ublas::norm_2(f_trial_); min_norm < f_norm) {
                 next_angle = central_angle_;
@@ -386,7 +386,7 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
                     delta_y = trust_radius_ * std::sin(angle);
                     x_trial_(0) = this->x_(0) + delta_x;
                     x_trial_(1) = this->x_(1) + delta_y;
-                    if (status = this->ScaleX(x_trial_, f_trial_); status != StatusCode::SUCCESS)
+                    if (status = this->scaleX(x_trial_, f_trial_); status != StatusCode::SUCCESS)
                         return status;
                     if (T f_dir_norm = ublas::norm_2(f_trial_); f_dir_norm < min_norm) {
                         min_norm = f_dir_norm;
@@ -415,7 +415,7 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
             while (effective_radius > trust_radius_limit) {
                 x_trial_(0) = this->x_(0) + delta_x;
                 x_trial_(1) = this->x_(1) + delta_y;
-                if (status = this->ScaleX(x_trial_, f_trial_); status != StatusCode::SUCCESS)
+                if (status = this->scaleX(x_trial_, f_trial_); status != StatusCode::SUCCESS)
                     return status;
                 if (T f_mid_norm = ublas::norm_2(f_trial_); f_mid_norm < min_norm) {
                     min_norm = f_mid_norm;

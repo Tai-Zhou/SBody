@@ -42,7 +42,9 @@ class Hayward : public Metric<T> {
     int hamiltonianToLagrangian(boost::numeric::ublas::bounded_vector<T, 8> &y) const override;
     int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                   const T r_object, const T theta_object, const T phi_object, T &alpha, T &beta,
-                  boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time) const override;
+                  boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy, T relative_accuracy,
+                  const InfraContext &infra_context,
+                  boost::numeric::ublas::bounded_vector<T, 8> *observer_photon = nullptr) const override;
     T energy(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time, DynamicalSystem dynamics) const override;
     T angularMomentum(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time,
                       DynamicalSystem dynamics) const override;

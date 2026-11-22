@@ -17,7 +17,7 @@
 
 namespace sbody {
 template <typename T, std::size_t N>
-T smoothstep(T x, T x0, T x1, size_t continuity_order) {
+T smoothstep(T x, T x0, T x1, std::size_t continuity_order) {
     if (x0 == x1) {
         if (x != x0)
             throw std::invalid_argument("Smoothstep: x is out of range.");

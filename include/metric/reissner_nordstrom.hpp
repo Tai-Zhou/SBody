@@ -84,7 +84,8 @@ class ReissnerNordstrom : public Metric<T> {
     int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                   const T r_object, const T theta_object, const T phi_object, T &alpha, T &beta,
                   boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy, T relative_accuracy,
-                  const InfraContext &infra_context) const override {
+                  const InfraContext &infra_context,
+                  [[maybe_unused]] boost::numeric::ublas::bounded_vector<T, 8> *observer_photon = nullptr) const override {
         return StatusCode::FAILURE;
     }
     T energy(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time, DynamicalSystem dynamics) const override {

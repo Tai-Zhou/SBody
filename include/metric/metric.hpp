@@ -74,6 +74,7 @@ enum class MotionMode {
 template <typename T>
 class Metric {
   public:
+    virtual ~Metric() = default;
     /**
      * @brief Return the name of the metric.
      *
@@ -181,11 +182,11 @@ class Metric {
 
     // [MET-07] formulas/met/metric.py
     int initializePhoton(boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T alpha, T beta, T r, T r2,
-                         T theta, T sin_theta) const {
+                         T theta, T sin_theta, T radial_velocity = 1.) const {
         photon[0] = 0.;
         photon[1] = r;
         photon[4] = 1.;
-        photon[5] = 1.;
+        photon[5] = radial_velocity;
         photon_time = r;
         if (sin_theta < boost::math::tools::root_epsilon<T>()) {
             const T k = std::hypot(alpha, beta);
@@ -223,8 +224,7 @@ class Metric {
      * @return status
      */
     // [MET-08] formulas/met/metric.py
-    virtual int angularMomentumCarterConstantToAlphaBeta(T l, T q2, T cos_theta, T sin_theta, T &alpha,
-                                                          T &abs_beta) const = 0;
+    virtual int angularMomentumCarterConstantToAlphaBeta(T l, T q2, T cos_theta, T sin_theta, T &alpha, T &abs_beta) const = 0;
 
     /**
      * @brief Trace the photon from the observer to the target, using elliptic integrals.
@@ -243,12 +243,14 @@ class Metric {
      * @param absolute_accuracy absolute accuracy for the trace.
      * @param relative_accuracy relative accuracy for the trace.
      * @param infra_context context for log and output.
+     * @param observer_photon optional state of the same photon at the observer, in Lagrangian coordinates and TimeSystem::T.
      * @return status
      */
     virtual int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                           const T r_object, const T theta_object, const T phi_object, T &alpha, T &beta,
                           boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy,
-                          T relative_accuracy, const InfraContext &infra_context) const = 0;
+                          T relative_accuracy, const InfraContext &infra_context,
+                          boost::numeric::ublas::bounded_vector<T, 8> *observer_photon = nullptr) const = 0;
 
     virtual int fastShadow(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                            const T alpha, const T beta, const T r_min) const {
@@ -287,18 +289,18 @@ class Metric {
                              DynamicalSystem dynamics) const = 0;
 
     /**
-     * @brief Calculate the Doppler factor of the object, \f$g=1/(1+z)=E_\text{obs}/E_\text{emit}\f$
+     * @brief Calculate the photon energy \f$-u_\mu k^\mu\f$ in the local rest frame of the object.
      *
      * @param y 8 dimensional vector of the object
-     * @param photon photon traced to the object
+     * @param photon_position photon state at the object's position
      * @param object_time time system of the object
      * @param photon_time time system of the photon
      * @return result
      */
     // [MET-09] formulas/met/metric.py
-    virtual T dopplerFactor(const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                            const boost::numeric::ublas::bounded_vector<T, 8> &photon_position, TimeSystem object_time,
-                            TimeSystem photon_time) const {
+    virtual T photonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                           const boost::numeric::ublas::bounded_vector<T, 8> &photon_position, TimeSystem object_time,
+                           TimeSystem photon_time) const {
         namespace ublas = boost::numeric::ublas;
         ublas::bounded_vector<T, 4> u, v;
         u(0) = 1.;
@@ -318,21 +320,6 @@ class Metric {
                    photon_position[4];
         return -dotProduct(y, ublas::vector_range<const ublas::bounded_vector<T, 8>>(y, ublas::range(4, 8)),
                            ublas::vector_range<const ublas::bounded_vector<T, 8>>(photon_position, ublas::range(4, 8)), true);
-    }
-
-    /**
-     * @brief Calculate the redshift \f$1+z=E_\text{emit}/E_\text{obs}\f$.
-     *
-     * @param y 8 dimensional vector of the object
-     * @param photon photon traced to the object
-     * @param object_time time system of the object
-     * @param photon_time time system of the photon
-     * @return result
-     */
-    T redshift(const boost::numeric::ublas::bounded_vector<T, 8> &y,
-               const boost::numeric::ublas::bounded_vector<T, 8> &photon_position, TimeSystem object_time,
-               TimeSystem photon_time) const {
-        return 1. / dopplerFactor(y, photon_position, object_time, photon_time);
     }
 
     /**

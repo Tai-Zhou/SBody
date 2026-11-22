@@ -90,10 +90,11 @@ class Schwarzschild : public Metric<T> {
         y[7] *= power2(r_1 / std::sin(y[2])) * y[4];
         return StatusCode::SUCCESS;
     }
-    int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
-                  const T r_object, const T theta_object, const T phi_object, T &alpha, T &beta,
-                  boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy, T relative_accuracy,
-                  const InfraContext &infra_context) const override {
+    int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer,
+                  const T cos_theta_observer, const T r_object, const T theta_object, const T phi_object, T &alpha, T &beta,
+                  boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, [[maybe_unused]] T absolute_accuracy,
+                  [[maybe_unused]] T relative_accuracy, const InfraContext &infra_context,
+                  boost::numeric::ublas::bounded_vector<T, 8> *observer_photon = nullptr) const override {
         // [RYT-04] formulas/ryt/ray.py
         const T sin_theta_object = sinTheta(theta_object), cos_theta_object = cosTheta(theta_object),
                 sin_phi_object = std::sin(phi_object), cos_phi_object = std::cos(phi_object);
@@ -108,7 +109,8 @@ class Schwarzschild : public Metric<T> {
         photon(1) = r_object;
         photon(2) = theta_object;
         photon(3) = phi_object;
-        photon(4) = g11_1 / (1. - 2. * u0); // dt/d\tau = 1. when r = r_observer
+        const T f_observer = 1. - 2. * u0;
+        photon(4) = g11_1 / f_observer; // dlambda/dt = 1 at the observer.
         if (delta_phi == 0.) {
             alpha = 0.;
             beta = 0.;
@@ -117,6 +119,11 @@ class Schwarzschild : public Metric<T> {
             photon(6) = 0.;
             photon(7) = 0.;
             photon_time = r_object - r_observer + 2. * log(r_object * u0);
+            if (observer_photon) {
+                T observer_time;
+                return this->initializePhoton(*observer_photon, observer_time, alpha, beta, r_observer, power2(r_observer),
+                                              theta_observer, sin_theta_observer);
+            }
             return StatusCode::SUCCESS;
         }
         T impact_parameter_upper_limit = r_object / std::sqrt(g11_1), turning_phi;
@@ -125,7 +132,7 @@ class Schwarzschild : public Metric<T> {
             turning_phi = boost::math::constants::half_root_two<T>() *
                           ellipticIntegral(0, u0, u1, T{0.}, T{0.}, u1, T{-1.}, -x02[0], T{1.}, x02[1], T{-1.});
         } else { // there is no turning point on the trajectory
-            impact_parameter_upper_limit = T{M_SQRT27} - boost::math::tools::epsilon<T>();
+            impact_parameter_upper_limit = T{M_SQRT27} - boost::math::tools::root_epsilon<T>();
             turning_phi = boost::math::constants::pi<T>(); // make delta_phi <= turning_phi
         }
         std::pair<T, T> impact_root;
@@ -162,7 +169,7 @@ class Schwarzschild : public Metric<T> {
                                delta_phi;
                     },
                     T{M_SQRT27} + boost::math::tools::root_epsilon<T>(), impact_parameter_upper_limit,
-                    boost::math::tools::eps_tolerance<double>(), max_iteration);
+                    boost::math::tools::eps_tolerance<T>(), max_iteration);
             } else {
                 impact_root = boost::math::tools::toms748_solve(
                     [u0, u1, delta_phi, &cubic_roots](T l) -> T {
@@ -189,7 +196,7 @@ class Schwarzschild : public Metric<T> {
                                                             cubic_roots[0] - 0.5, T{1.}, -cubic_roots[0], T{1.}) -
                                delta_phi;
                     },
-                    T{0.}, impact_parameter_upper_limit, boost::math::tools::eps_tolerance<double>(), max_iteration);
+                    T{0.}, impact_parameter_upper_limit, boost::math::tools::eps_tolerance<T>(), max_iteration);
             }
         } catch (const std::exception &e) {
             infra_context.logger_.warning("Failed to find impact root: {}, delta_phi {} turning_phi", e.what(),
@@ -273,6 +280,14 @@ class Schwarzschild : public Metric<T> {
                 g11_1 * u12 * squareRoot(impact_root_value2 - power2(alpha * sin_theta_observer / sin_theta_object)),
                 beta * cos_phi_object - alpha * cos_theta_observer * sin_phi_object);
             photon(7) = -g11_1 * alpha * sin_theta_observer * u12 / (sin_theta_object * sin_theta_object);
+        }
+        if (observer_photon) {
+            T observer_time;
+            // The fast trace gives impact parameters. Use the outgoing radial component
+            // consistent with those parameters at the finite observer radius.
+            const T radial_direction = squareRoot(1. - f_observer * power2(u0) * impact_root_value2);
+            return this->initializePhoton(*observer_photon, observer_time, alpha, beta, r_observer, power2(r_observer),
+                                          theta_observer, sin_theta_observer, radial_direction);
         }
         return StatusCode::SUCCESS;
     }
@@ -486,6 +501,7 @@ class Schwarzschild : public Metric<T> {
                     return StatusCode::SUCCESS;
                 }
             } else if (dynamics == DynamicalSystem::HAMILTONIAN && motion == MotionMode::GEODESIC) {
+                // [ORB-23] formulas/met/schwarzschild.py
                 system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
                             boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
                     const T r_1 = 1. / y[1], r_2 = power2(r_1), g11_1 = 1. - 2. * r_1, E = 1. - y[4], L2 = power2(y[7]);

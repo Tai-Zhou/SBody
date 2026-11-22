@@ -11,7 +11,10 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
+
+#include <boost/math/tools/precision.hpp>
 
 #include "metric/kerr.hpp"
 #include "metric/kerr_newman.hpp"
@@ -70,6 +73,8 @@ std::unique_ptr<Metric<T>> createMetric(const MetricType type, const MetricParam
     case MetricType::REISSNER_NORDSTROM:
         return std::make_unique<ReissnerNordstrom<T>>(params.charge_);
     case MetricType::KERR:
+        if (std::abs(params.spin_) < boost::math::tools::forth_root_epsilon<T>())
+            return std::make_unique<Schwarzschild<T>>();
         return std::make_unique<Kerr<T>>(params.spin_);
     case MetricType::KERR_NEWMAN:
         return std::make_unique<KerrNewman<T>>(params.spin_, params.charge_);

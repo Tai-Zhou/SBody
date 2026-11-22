@@ -52,7 +52,7 @@ int serialBenchmark() {
             infra_context.logger_.error("Benchmark error, main status = {}", status);
             return StatusCode::FAILURE;
         }
-        star_0.position(temp);
+        star_0.position(position);
         temp[0] = t / unit.s;
         temp[1] = star_0.energy();
         temp[2] = star_0.angularMomentum();

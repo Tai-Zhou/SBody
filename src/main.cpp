@@ -71,7 +71,7 @@ void registerBenchmarks(CLI::App &app) {
     cli_benchmark->require_subcommand(1);
     auto cli_benchmark_serial = cli_benchmark->add_subcommand("serial");
     auto cli_benchmark_parallel = cli_benchmark->add_subcommand("parallel");
-    size_t thread_num = 0;
+    std::size_t thread_num = 0;
     cli_benchmark_parallel->add_option("-t,--threads", thread_num)->default_str("auto");
     cli_benchmark_serial->callback(serialBenchmark);
     cli_benchmark_parallel->callback([thread_num]() { parallelBenchmark(thread_num); });
@@ -80,8 +80,8 @@ void registerBenchmarks(CLI::App &app) {
 int main(int argc, char *argv[]) {
     CLI::App cli_sbody{"A relativistic ray tracing program."};
     cli_sbody.set_version_flag("-V,--version", std::format("SBody {} ({})\n\nC++: {}\nCompiler: {} {}\nCMake: {}\nBoost: {}",
-                                                          SBODY_VERSION, PRECISION_NAME, SBODY_CPP_STANDARD, SBODY_COMPILER_ID,
-                                                          SBODY_COMPILER_VERSION, SBODY_CMAKE_VERSION, SBODY_BOOST_VERSION));
+                                                           SBODY_VERSION, PRECISION_NAME, SBODY_CPP_STANDARD, SBODY_COMPILER_ID,
+                                                           SBODY_COMPILER_VERSION, SBODY_CMAKE_VERSION, SBODY_BOOST_VERSION));
     RuntimeConfig<real_t> runtime_cfg;
     registerParticleMotion(cli_sbody, runtime_cfg);
     registerBenchmarks(cli_sbody);
