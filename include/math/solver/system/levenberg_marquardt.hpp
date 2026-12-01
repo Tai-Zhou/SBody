@@ -24,7 +24,6 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
     T trust_radius_;
     T epsilon_coefficient_;
     T f_norm_square_;
-    static constexpr T epsilon_limit_ = boost::math::tools::root_epsilon<T>() * boost::math::tools::forth_root_epsilon<T>();
     bool directional_;
     boost::numeric::ublas::bounded_vector<T, N> x_trial_;
     boost::numeric::ublas::bounded_vector<T, N> f_norm_weight_;
@@ -41,7 +40,7 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
                                              boost::numeric::ublas::bounded_vector<T, N> &, Parameter &),
                              Parameter &params)
         : NonlinearSystemSolver<T, N, Parameter>(function, params), permutation_(N) {}
-    int Set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
+    int set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
         namespace ublas = boost::numeric::ublas;
         this->x_ = x;
         if (int status = this->scaleX(); status != StatusCode::SUCCESS)
@@ -55,16 +54,16 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
         directional_ = false;
         return StatusCode::SUCCESS;
     }
-    int Iterate() override {
+    int iterate() override {
         namespace ublas = boost::numeric::ublas;
         const T x_norm = ublas::norm_2(this->x_);
         const T trust_radius_limit = std::max(T{1.}, x_norm) * boost::math::tools::root_epsilon<T>();
         int status;
         while (trust_radius_ >= trust_radius_limit) {
             if (directional_)
-                status = this->TwoSidedDirectionalJacobian(this->x_, this->dx_, this->f_, epsilon_coefficient_, jacobian_);
+                status = this->twoSidedDirectionalJacobian(this->x_, this->dx_, this->f_, epsilon_coefficient_, jacobian_);
             else
-                status = this->TwoSidedJacobian(this->x_, this->f_, epsilon_coefficient_, jacobian_);
+                status = this->twoSidedJacobian(this->x_, this->f_, epsilon_coefficient_, jacobian_);
             if (status != StatusCode::SUCCESS)
                 return status;
             gradient_ = ublas::prod(ublas::trans(jacobian_), this->f_);
@@ -107,7 +106,7 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
             T rho = (f_trial_norm_square - f_norm_square_) /
                     (-2. * ublas::inner_prod(gradient_, this->dx_) +
                      ublas::inner_prod(ublas::trans(this->dx_), ublas::prod(B_, this->dx_)));
-            if (TrustRegionStep(rho, dx_norm, trust_radius_, x_norm)) {
+            if (trustRegionStep(rho, dx_norm, trust_radius_)) {
                 // x_trial_ is better than x_
                 this->x_ = x_trial_;
                 this->f_ = f_trial_;
@@ -121,6 +120,6 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
         }
         return StatusCode::TRUST_REGION_TOO_SMALL;
     }
-    T TrustRadius() const { return trust_radius_; }
+    T trustRadius() const { return trust_radius_; }
 };
 } // namespace sbody

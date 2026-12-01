@@ -12,18 +12,15 @@
 #include "infra/progress.hpp"
 
 #include <string>
+#include <utility>
 
 namespace sbody {
 ProgressBar::ProgressBar(int color, std::string prefix_text) {
+    emplace_back(indicators::option::FontStyles{std::vector<indicators::FontStyle>{indicators::FontStyle::bold}},
+                 indicators::option::ForegroundColor{indicators::Color(color)},
+                 indicators::option::PrefixText{std::move(prefix_text)}, indicators::option::ShowElapsedTime{true},
+                 indicators::option::ShowRemainingTime{true});
     indicators::show_console_cursor(false);
-    indicators::BlockProgressBar bar{
-        indicators::option::FontStyles{std::vector<indicators::FontStyle>{indicators::FontStyle::bold}},
-        indicators::option::ForegroundColor{indicators::Color(color)},
-        indicators::option::PrefixText{prefix_text},
-        indicators::option::ShowElapsedTime{true},
-        indicators::option::ShowRemainingTime{true},
-    };
-    this->push_back(bar);
 }
 ProgressBar ::~ProgressBar() { indicators::show_console_cursor(true); }
 void ProgressBar::tick(int index) { this->operator[](index).tick(); }

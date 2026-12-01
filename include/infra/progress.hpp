@@ -11,8 +11,11 @@
 
 #pragma once
 
-#include <cstdint>
+#include <cstddef>
+#include <deque>
+#include <mutex>
 #include <string>
+#include <utility>
 
 #include <indicators/block_progress_bar.hpp>
 #include <indicators/cursor_control.hpp>
@@ -24,9 +27,30 @@ namespace sbody {
  *
  */
 class ProgressBar : public indicators::DynamicProgress<indicators::BlockProgressBar> {
+  private:
+    using indicators::DynamicProgress<indicators::BlockProgressBar>::push_back;
+
+    // Appending a bar must preserve the references held by DynamicProgress.
+    std::deque<indicators::BlockProgressBar> owned_bars_;
+    std::mutex bars_mutex_;
+
   public:
     ProgressBar(int color, std::string prefix_text);
     ~ProgressBar();
+
+    template <typename... Options>
+    // NOLINTNEXTLINE(readability-identifier-naming)
+    std::size_t emplace_back(Options&&... options) {
+        const std::lock_guard lock(bars_mutex_);
+        auto& bar = owned_bars_.emplace_back(std::forward<Options>(options)...);
+        try {
+            return push_back(bar);
+        } catch (...) {
+            owned_bars_.pop_back();
+            throw;
+        }
+    }
+
     void tick(int index);
     /**
      * @brief Set the Progress object

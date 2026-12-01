@@ -11,15 +11,6 @@
 
 #define BOOST_TEST_MODULE special_functions_test
 
-#include <array>
-#include <chrono>
-#include <csignal>
-#include <memory>
-#include <random>
-#include <string>
-#include <thread>
-#include <vector>
-
 #include <boost/math/special_functions/ellint_1.hpp>
 #include <boost/math/special_functions/ellint_2.hpp>
 #include <boost/math/special_functions/ellint_3.hpp>

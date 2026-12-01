@@ -948,22 +948,22 @@ class Kerr : public Metric<T> {
         alpha_beta_initial_value(0) = effective_radius * cos_iota;
         alpha_beta_initial_value(1) = effective_radius * sin_iota;
         GaussNewtonSolver<T, 2, KerrFastTraceParameters<T>> alpha_beta_solver(deltaUMuPhi, fast_trace_parameters);
-        if ((status = alpha_beta_solver.Set(alpha_beta_initial_value)) != StatusCode::SUCCESS ||
-            (status = alpha_beta_solver.Solve(absolute_accuracy, 512)) != StatusCode::SUCCESS) {
+        if ((status = alpha_beta_solver.set(alpha_beta_initial_value)) != StatusCode::SUCCESS ||
+            (status = alpha_beta_solver.solve(absolute_accuracy, 512)) != StatusCode::SUCCESS) {
             fast_trace_parameters.line_of_sight_axis_ = true;
             alpha_beta_initial_value(0) = effective_radius;
             alpha_beta_initial_value(1) = iota;
             GaussNewtonSolver<T, 2, KerrFastTraceParameters<T>> alpha_beta_line_of_sight_solver(deltaUMuPhi,
                                                                                                 fast_trace_parameters);
-            if ((status = alpha_beta_line_of_sight_solver.Set(alpha_beta_initial_value)) != StatusCode::SUCCESS ||
-                (status = alpha_beta_line_of_sight_solver.Solve(absolute_accuracy, 512)) != StatusCode::SUCCESS)
+            if ((status = alpha_beta_line_of_sight_solver.set(alpha_beta_initial_value)) != StatusCode::SUCCESS ||
+                (status = alpha_beta_line_of_sight_solver.solve(absolute_accuracy, 512)) != StatusCode::SUCCESS)
                 return status;
             // DNewtonRotationMultiFunctionSolver<T, 2, KerrFastTraceParameters<T>> alpha_beta_rotation_solver(DeltaUMuPhi,
             // fast_trace_parameters); if (alpha_beta_rotation_solver.Set(alpha_beta_solver.Root(), theta_observer,
             // sin_theta_observer, cos_theta_observer, r_object, sin_theta_object, cos_theta_object, phi_object,
             // sin_phi_object, cos_phi_object, SPIN_CENTER_OFFSET * a_ * sin_theta_object / r_object, 0., false,
             // alpha_beta_solver.TrustRadius()) != StatusCode::SUCCESS ||
-            // alpha_beta_rotation_solver.Solve(boost::math::tools::root_epsilon<double>()) != StatusCode::SUCCESS) {
+            // alpha_beta_rotation_solver.solve(boost::math::tools::root_epsilon<double>()) != StatusCode::SUCCESS) {
             // return StatusCode::FAILURE;
             // 	// 	// PrintlnWarning("Kerr FastTrace() ROTATION failed with status = {}", status);
             // 	// 	DNewtonTranslationMultiFunctionSolver<T, 2, KerrFastTraceParameters<T>>
@@ -971,7 +971,7 @@ class Kerr : public Metric<T> {
             // 	// 	if (alpha_beta_translation_solver.Set(alpha_beta_rotation_solver.Root(), theta_observer,
             // sin_theta_observer, cos_theta_observer, r_object, sin_theta_object, cos_theta_object, phi_object,
             // sin_phi_object, cos_phi_object, false) != StatusCode::SUCCESS ||
-            // alpha_beta_translation_solver.Solve(boost::math::tools::root_epsilon<double>()) != StatusCode::SUCCESS) {
+            // alpha_beta_translation_solver.solve(boost::math::tools::root_epsilon<double>()) != StatusCode::SUCCESS) {
             // 	// 		DirectionMultiFunctionSolver<T, 2, KerrFastTraceParameters<T>>
             // alpha_beta_direction_solver(DeltaUMuPhi, fast_trace_parameters);
             // 	// 		if (status = alpha_beta_direction_solver.Set(alpha_beta_translation_solver.Root());
@@ -979,7 +979,7 @@ class Kerr : public Metric<T> {
             // 	// 			return status;
             // 	// 		// PrintlnWarning("Kerr FastTrace() set DIRECTION failed with status = {}", status);
             // 	// 		if (status =
-            // alpha_beta_direction_solver.Solve(boost::math::tools::root_epsilon<double>(), 2048); status !=
+            // alpha_beta_direction_solver.solve(boost::math::tools::root_epsilon<double>(), 2048); status !=
             // StatusCode::SUCCESS)
             // 	// 			return status;
             // 	// 		alpha = alpha_beta_direction_solver.Root()(0);
@@ -993,12 +993,12 @@ class Kerr : public Metric<T> {
             // 	beta = alpha_beta_rotation_solver.Root()(0) * std::sin(alpha_beta_rotation_solver.Root()(1));
             // }
             else {
-                alpha = alpha_beta_line_of_sight_solver.Root()(0) * std::cos(alpha_beta_line_of_sight_solver.Root()(1));
-                beta = alpha_beta_line_of_sight_solver.Root()(0) * std::sin(alpha_beta_line_of_sight_solver.Root()(1));
+                alpha = alpha_beta_line_of_sight_solver.root()(0) * std::cos(alpha_beta_line_of_sight_solver.root()(1));
+                beta = alpha_beta_line_of_sight_solver.root()(0) * std::sin(alpha_beta_line_of_sight_solver.root()(1));
             }
         } else {
-            alpha = alpha_beta_solver.Root()(0);
-            beta = alpha_beta_solver.Root()(1);
+            alpha = alpha_beta_solver.root()(0);
+            beta = alpha_beta_solver.root()(1);
         }
         photon(0) = fast_trace_parameters.tau_; // not important
         photon(1) = r_object;
@@ -1022,8 +1022,8 @@ class Kerr : public Metric<T> {
         photon_time = fast_trace_parameters.t_;
         if (observer_photon) {
             T observer_time;
-            return this->initializePhoton(*observer_photon, observer_time, alpha, beta, r_observer, r2_observer,
-                                          theta_observer, sin_theta_observer);
+            return this->initializePhoton(*observer_photon, observer_time, alpha, beta, r_observer, r2_observer, theta_observer,
+                                          sin_theta_observer);
         }
         return StatusCode::SUCCESS;
     }

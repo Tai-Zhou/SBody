@@ -21,6 +21,7 @@ namespace sbody {
 template <typename T>
 class Unit {
   public:
+    // NOLINTBEGIN(readability-identifier-naming)
     /// Mass of the Sun, \f$M_\odot\f$
     const T M_sun;
     /// Mass of Earth, \f$M_\oplus\f$
@@ -61,6 +62,8 @@ class Unit {
     const T erg;
     /// Joules
     const T J;
+    // NOLINTEND(readability-identifier-naming)
+
     /**
      * @brief Initialize the unit system
      *

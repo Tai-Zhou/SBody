@@ -24,17 +24,17 @@ struct RuntimeConfig {
     std::string metric_name_ = "Schwarzschild";
     MetricType metric_;
     MetricParameters<T> metric_params_;
-    T inclination_ = 0.0;
-    T position_angle_ = 0.0;
+    T observer_inclination_ = 0.0;
+    T observer_rotation_ = 0.0;
     double t_final_ = 3600.;
     int t_step_number_ = 10000;
-    int t_calculation_ = 3600000;
+    int t_calculation_ = 3600; // Wall-clock limit in seconds.
     int ray_ = 1;
     T absolute_accuracy_ = 1e-15;
     T relative_accuracy_ = 1e-15;
     std::string output_dir_ = "data";
     std::string output_format_ = "NumPy";
-    std::vector<T> kepler_ = {1, 2, 3, 4, 5, 6};
+    std::vector<T> kepler_ = {4.999960135538237, 0.884649, 134.567, 66.263, 228.171, 180.};
     bool progress_bar_ = false;
     bool validate() {
         try {

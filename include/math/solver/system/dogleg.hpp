@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <boost/numeric/ublas/vector_expression.hpp>
 #include <numeric>
 
 #include "infra/status.hpp"
@@ -23,12 +24,11 @@ class DoglegSolver : public NonlinearSystemSolver<T, N, Parameter> {
     T trust_radius_;
     T epsilon_coefficient_;
     T f_norm_square_;
-    static constexpr T epsilon_limit_ = boost::math::tools::root_epsilon<T>() * boost::math::tools::forth_root_epsilon<T>();
     bool directional_;
     boost::numeric::ublas::bounded_vector<T, N> x_trial_;
-    boost::numeric::ublas::bounded_vector<T, N> f_norm_weight_;
     boost::numeric::ublas::bounded_vector<T, N> f_trial_;
     boost::numeric::ublas::bounded_vector<T, N> gradient_;
+    boost::numeric::ublas::bounded_vector<T, N> cauchy_;
     boost::numeric::ublas::bounded_matrix<T, N, N> jacobian_;
     boost::numeric::ublas::bounded_matrix<T, N, N> B_;
     boost::numeric::ublas::permutation_matrix<std::size_t> permutation_;
@@ -38,68 +38,95 @@ class DoglegSolver : public NonlinearSystemSolver<T, N, Parameter> {
                                  boost::numeric::ublas::bounded_vector<T, N> &, Parameter &),
                  Parameter &params)
         : NonlinearSystemSolver<T, N, Parameter>(function, params), permutation_(N) {}
-    int Set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
+    int set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
         namespace ublas = boost::numeric::ublas;
         this->x_ = x;
-        if (int status = this->scaleX(); status != StatusCode::SUCCESS)
+        if (int status = this->scaleX(); status != StatusCode::SUCCESS) {
             return status;
-        for (int i = 0; i < N; ++i)
-            f_norm_weight_(i) = 1. / (boost::math::tools::root_epsilon<T>() + std::abs(this->f_(i)));
-        f_norm_square_ = ublas::norm_2_square(this->f_); // ublas::norm_2(ublas::element_prod(this->f_, this->f_norm_weight_));
-        trust_radius_ = trust_radius <= 0. ? ublas::norm_2(this->x_) : trust_radius;
+        }
+        const T x_norm = ublas::norm_2(this->x_);
+        const T radius_scale = std::max(T{1.}, x_norm);
+        f_norm_square_ = ublas::norm_2_square(this->f_);
+        if (trust_radius <= T{0.}) {
+            trust_radius_ = x_norm >= radius_scale * boost::math::tools::root_epsilon<T>() ? x_norm : radius_scale;
+        } else {
+            trust_radius_ = trust_radius;
+        }
         epsilon_coefficient_ = boost::math::tools::root_epsilon<T>();
         directional_ = false;
         return StatusCode::SUCCESS;
     }
-    int Iterate() override {
+    int iterate() override {
         namespace ublas = boost::numeric::ublas;
-        const T x_norm = ublas::norm_2(this->x_);
-        const T trust_radius_limit = std::max(T{1.}, x_norm) * boost::math::tools::root_epsilon<T>();
+        if (trust_radius_ < std::max(T{1.}, ublas::norm_2(this->x_)) * boost::math::tools::epsilon<T>() * 100.) {
+            return StatusCode::TRUST_REGION_TOO_SMALL;
+        }
         int status;
-        while (trust_radius_ >= trust_radius_limit) {
-            if (directional_)
-                status = this->TwoSidedDirectionalJacobian(this->x_, this->dx_, this->f_, epsilon_coefficient_, jacobian_);
-            else
-                status = this->TwoSidedJacobian(this->x_, this->f_, epsilon_coefficient_, jacobian_);
-            if (status != StatusCode::SUCCESS)
-                return status;
-            gradient_ = ublas::prod(ublas::trans(jacobian_), this->f_);
-            B_ = ublas::prod(ublas::trans(jacobian_), jacobian_);
-            std::iota(permutation_.begin(), permutation_.end(), 0);
-            if (status = ublas::lu_factorize(jacobian_, permutation_); status != StatusCode::SUCCESS)
-                return status;
-            this->dx_ = this->f_;
-            ublas::lu_substitute(jacobian_, permutation_, this->dx_);
-            T dx_norm = ublas::norm_2(this->dx_);
-            if (dx_norm > trust_radius_)
-                this->dx_ *= trust_radius_ / dx_norm;
-            x_trial_ = this->x_ - this->dx_;
-            bool scaled = false;
-            if (status = this->scaleX(x_trial_, f_trial_, scaled); status != StatusCode::SUCCESS)
-                return status;
-            if (scaled) {
-                this->dx_ = this->x_ - x_trial_;
-                trust_radius_ = std::min(trust_radius_, ublas::norm_2(this->dx_));
+        if (directional_) {
+            status = this->twoSidedDirectionalJacobian(this->x_, this->dx_, this->f_, epsilon_coefficient_, jacobian_);
+        } else {
+            status = this->twoSidedJacobian(this->x_, this->f_, epsilon_coefficient_, jacobian_);
+        }
+        if (status != StatusCode::SUCCESS) {
+            return status;
+        }
+        gradient_ = ublas::prod(ublas::trans(jacobian_), this->f_);
+        B_ = ublas::prod(ublas::trans(jacobian_), jacobian_);
+        std::iota(permutation_.begin(), permutation_.end(), 0);
+        if (status = ublas::lu_factorize(jacobian_, permutation_); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        this->dx_ = -this->f_;
+        ublas::lu_substitute(jacobian_, permutation_, this->dx_);
+        T dx_norm = ublas::norm_2(this->dx_);
+        if (dx_norm > trust_radius_) {
+            const T curvature = ublas::inner_prod(gradient_, ublas::prod(B_, gradient_));
+            if (!std::isfinite(curvature) || curvature <= T{0.}) {
+                return StatusCode::NUMERIC_ERROR;
             }
-            T f_trial_norm_square =
-                ublas::norm_2_square(f_trial_); // ublas::norm_2(ublas::element_prod(f_trial_, this->f_norm_weight_));
-            T rho = (f_trial_norm_square - f_norm_square_) /
-                    (-2. * ublas::inner_prod(gradient_, this->dx_) +
-                     ublas::inner_prod(ublas::trans(this->dx_), ublas::prod(B_, this->dx_)));
-            if (TrustRegionStep(rho, dx_norm, trust_radius_, x_norm)) {
-                // x_trial_ is better than x_
-                this->x_ = x_trial_;
-                this->f_ = f_trial_;
-                f_norm_square_ = f_trial_norm_square;
-                return StatusCode::SUCCESS;
-            }
-            if (!directional_) {
-                directional_ = true;
-                continue;
+            cauchy_ = -(ublas::norm_2_square(gradient_) / curvature) * gradient_;
+            const T cauchy_norm = ublas::norm_2(cauchy_);
+            if (cauchy_norm > trust_radius_) {
+                this->dx_ = cauchy_ * trust_radius_ / cauchy_norm;
+                dx_norm = trust_radius_;
+            } else {
+                this->dx_ -= cauchy_;
+                const T a = ublas::norm_2_square(this->dx_);
+                const T b = ublas::inner_prod(this->dx_, cauchy_);
+                const T c = (trust_radius_ - cauchy_norm) * (trust_radius_ + cauchy_norm);
+                const T t = c / (std::sqrt(b * b + a * c) + b);
+                this->dx_ = cauchy_ + t * this->dx_;
+                dx_norm = ublas::norm_2(this->dx_);
             }
         }
-        return StatusCode::TRUST_REGION_TOO_SMALL;
+        x_trial_ = this->x_ + this->dx_;
+        bool scaled = false;
+        if (status = this->scaleX(x_trial_, f_trial_, scaled); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        if (scaled) {
+            this->dx_ = x_trial_ - this->x_;
+            dx_norm = ublas::norm_2(this->dx_);
+        }
+        const T f_trial_norm_square = ublas::norm_2_square(f_trial_);
+        const T actual_reduction = f_norm_square_ - f_trial_norm_square;
+        const T predicted_reduction = T{-2.} * ublas::inner_prod(gradient_, this->dx_) -
+                                      ublas::inner_prod(ublas::trans(this->dx_), ublas::prod(B_, this->dx_));
+        const T rho = (std::isfinite(actual_reduction) && std::isfinite(predicted_reduction) && predicted_reduction > T{0.})
+                          ? actual_reduction / predicted_reduction
+                          : T{0.};
+        if (trustRegionStep(rho, dx_norm, trust_radius_)) {
+            // x_trial_ is better than x_
+            this->x_ = x_trial_;
+            this->f_ = f_trial_;
+            f_norm_square_ = f_trial_norm_square;
+            return StatusCode::SUCCESS;
+        }
+        if (!directional_) {
+            directional_ = true;
+        }
+        return StatusCode::CONTINUE;
     }
-    T TrustRadius() const { return trust_radius_; }
+    T trustRadius() const { return trust_radius_; }
 };
 } // namespace sbody

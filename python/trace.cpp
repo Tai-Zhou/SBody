@@ -74,11 +74,11 @@ tracePhotonPath(const real_t r_observer, const real_t theta_observer, const real
     std::vector<double> coordinate_data(point_count * 4UL);
     std::vector<double> state_data(point_count * 8UL);
     for (std::size_t point_index = 0; point_index < point_count; ++point_index) {
-        coordinate_data[4UL * point_index] = points[point_index].coordinate_time;
+        coordinate_data[4UL * point_index] = points[point_index].coordinate_time_;
         for (std::size_t coordinate_index = 0; coordinate_index < 3; ++coordinate_index)
-            coordinate_data[4UL * point_index + coordinate_index + 1] = points[point_index].photon[coordinate_index + 1];
+            coordinate_data[4UL * point_index + coordinate_index + 1] = points[point_index].photon_[coordinate_index + 1];
         for (std::size_t state_index = 0; state_index < 8; ++state_index)
-            state_data[8UL * point_index + state_index] = points[point_index].photon[state_index];
+            state_data[8UL * point_index + state_index] = points[point_index].photon_[state_index];
     }
     py::array::ShapeContainer coordinate_shape({static_cast<py::ssize_t>(point_count), 4});
     py::array::ShapeContainer state_shape({static_cast<py::ssize_t>(point_count), 8});
@@ -88,7 +88,7 @@ tracePhotonPath(const real_t r_observer, const real_t theta_observer, const real
 }
 
 std::tuple<double, int> photonEnergy(const py::array_t<double, py::array::c_style> object_position,
-                                    const py::array_t<double, py::array::c_style> photon_position) {
+                                     const py::array_t<double, py::array::c_style> photon_position) {
     if (object_position.ndim() != 1 || object_position.size() != 8 || photon_position.ndim() != 1 ||
         photon_position.size() != 8)
         return {std::numeric_limits<double>::quiet_NaN(), StatusCode::INVALID_ARGUMENT};

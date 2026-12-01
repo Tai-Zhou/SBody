@@ -35,7 +35,7 @@ namespace ublas = boost::numeric::ublas;
 using namespace std;
 using namespace sbody;
 
-constexpr double M_SUN_RG_IN_PARSEC_MAS = 1.0 / (20896825544594.496 * mas_in_rad);
+constexpr double M_SUN_RG_IN_PARSEC_MAS = 1.0 / (20896825544594.496 * MAS_IN_RAD);
 
 constexpr double STAR_TRACE_ABS_ACC = 1e-12;
 constexpr double STAR_TRACE_REL_ACC = 1e-12;
@@ -44,10 +44,10 @@ double calculatePericenterTime(double mass, int metric, double fSP, double R, do
                                double inclination, double ascending_node, double periapsis) {
     Unit unit(mass);
     R *= unit.pc;
-    a *= R * mas_in_rad;
-    inclination *= M_PI / 180.;
-    ascending_node *= M_PI / 180.;
-    periapsis *= M_PI / 180.;
+    a *= R * MAS_IN_RAD;
+    inclination *= DEG_IN_RAD;
+    ascending_node *= DEG_IN_RAD;
+    periapsis *= DEG_IN_RAD;
     double t = (t_apo - 2002.) * unit.yr, tStep = 16.3 * unit.yr, tRec = 0.000001 * unit.yr;
     unique_ptr<Metric<double>> main_metric;
     unique_ptr<View<double>> view_ptr;
@@ -98,10 +98,10 @@ py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, 
                                            double inclination, double ascending_node, double periapsis, double t1) {
     Unit unit(mass);
     R *= unit.pc;
-    a *= R * mas_in_rad;
-    inclination *= M_PI / 180.;
-    ascending_node *= M_PI / 180.;
-    periapsis *= M_PI / 180.;
+    a *= R * MAS_IN_RAD;
+    inclination *= DEG_IN_RAD;
+    ascending_node *= DEG_IN_RAD;
+    periapsis *= DEG_IN_RAD;
     std::size_t tStepNumber = 1000;
     double t = (tp - 2002.) * unit.yr - M_PI * sqrt(power3(a)), tStep = 0., tRec = (t1 - 2002.) * unit.yr / tStepNumber;
     unique_ptr<Metric<double>> main_metric;
@@ -137,9 +137,8 @@ py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, 
         if (status > 0)
             infra_context.logger_.error("main status = {}", status);
         star_0.position(position);
-        if (view_ptr &&
-            view_ptr->trace(position, star_time, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true, infra_context) ==
-                StatusCode::SUCCESS) {
+        if (view_ptr && view_ptr->trace(position, star_time, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true,
+                                        infra_context) == StatusCode::SUCCESS) {
             record[2] = 1. / record[2];
             record[3] /= unit.s;
             std::copy_n(record.begin(), 4, result_ptr + 10);
@@ -164,10 +163,10 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
                                        bool gr_time_delay, const py::array_t<double> obs_time) {
     Unit unit(mass);
     R *= unit.pc;
-    a *= R * mas_in_rad;
-    inclination *= M_PI / 180.;
-    ascending_node *= M_PI / 180.;
-    periapsis *= M_PI / 180.;
+    a *= R * MAS_IN_RAD;
+    inclination *= DEG_IN_RAD;
+    ascending_node *= DEG_IN_RAD;
+    periapsis *= DEG_IN_RAD;
     double t = (tp - 2002.) * unit.yr - M_PI * sqrt(power3(a)), tStep = 0., tRec = 0.001 * unit.yr;
     unique_ptr<Metric<double>> main_metric;
     unique_ptr<View<double>> view_ptr;
@@ -288,7 +287,7 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
     return result.reshape({size, 14UL});
 }
 
-double StarChi2(py::array_t<double> x, int metric, int gr_switch, py::array_t<double> obs_time,
+double starChi2(py::array_t<double> x, int metric, int gr_switch, py::array_t<double> obs_time,
                 py::array_t<double> obs_redshift, py::array_t<double> redshift_sigma, py::array_t<double> obs_ra,
                 py::array_t<double> ra_sigma, py::array_t<double> obs_dec, py::array_t<double> dec_sigma) {
     if (x.at(9) > 0.99)
@@ -361,7 +360,7 @@ void bindStarModule(py::module_ &m) {
 		Get trajectory, redshift, apparent position with orbital parameters
 	)pbdoc");
 
-    m.def("StarChi2", &StarChi2, R"pbdoc(
+    m.def("StarChi2", &starChi2, R"pbdoc(
 		Get chi2
 	)pbdoc");
 }

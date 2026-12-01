@@ -9,7 +9,6 @@
  */
 
 #include <cassert>
-#include <csignal>
 #include <vector>
 
 #include <boost/algorithm/algorithm.hpp>
@@ -27,7 +26,7 @@ using namespace sbody;
 
 constexpr double SHADOW_TRACE_ABS_ACC = 1e-12;
 
-py::array_t<double> KerrCoverage(double spin, double theta) {
+py::array_t<double> kerrCoverage(double spin, double theta) {
     namespace ublas = boost::numeric::ublas;
     Unit unit(4.15e6);
     auto main_metric = Kerr<double>(spin);
@@ -99,7 +98,7 @@ py::array_t<double> calculateShadowSilhouette(const py::array_t<double> black_ho
     return py::array_t<double>();
 }
 
-py::array_t<double> ShadowChi2(const py::array_t<double> observed_shadow_silhouette,
+py::array_t<double> shadowChi2(const py::array_t<double> observed_shadow_silhouette,
                                const py::array_t<double> black_hole_parameters, int metric, double resolution) {
     int data_point_number = observed_shadow_silhouette.shape(0);
     auto observed_shadow_silhouette_reader = observed_shadow_silhouette.unchecked<2>();
@@ -131,7 +130,7 @@ py::array_t<double> ShadowChi2(const py::array_t<double> observed_shadow_silhoue
 }
 
 void bindShadowModule(py::module_ &m) {
-    m.def("kerr_coverage", &KerrCoverage, R"pbdoc(
+    m.def("kerr_coverage", &kerrCoverage, R"pbdoc(
 		KerrCoverage
 	)pbdoc");
 

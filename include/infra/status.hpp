@@ -41,5 +41,5 @@ enum StatusCode {
     COMPUTATION_TIMEOUT,
 };
 
-std::string to_string(StatusCode code);
+std::string toString(StatusCode code);
 } // namespace sbody

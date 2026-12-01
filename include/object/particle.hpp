@@ -11,8 +11,14 @@
 
 #pragma once
 
-#include <boost/numeric/odeint.hpp>
+#include <algorithm>
+#include <cmath>
+#include <functional>
 
+#include <boost/numeric/odeint.hpp>
+#include <boost/numeric/odeint/stepper/controlled_step_result.hpp>
+
+#include "infra/status.hpp"
 #include "math/geometry.hpp"
 #include "metric/kerr.hpp"
 #include "object/object.hpp"
@@ -336,56 +342,94 @@ class Particle : public Object<T> {
         }
         return this->metric_.normalizeTimelikeGeodesic(position_);
     }
-    int integratorApply(T &t, T t1, T &h) {
+    int integratorApply(T &t, T t1, T &h, std::size_t max_iteration = 10000) {
         if (fixed_) {
             t = t1;
             return StatusCode::SUCCESS;
         }
-        if (h == 0.)
-            h = std::copysign(std::max(std::sqrt(std::abs(t1 - t)), T{1.}), t1 - t);
+        if (t == t1) {
+            return StatusCode::SUCCESS;
+        }
+        if (h == 0.) {
+            h = std::abs(t1 - t);
+            if (h > 1.) {
+                h = std::sqrt(h);
+            }
+        }
+        h = std::copysign(h, t1 - t);
         T last_theta = position_[2];
         if (h > 0) {
             while (t1 - t > 0.) {
-                if (h > t1 - t)
+                if (max_iteration-- == 0) {
+                    return StatusCode::MAX_ITERATIONS_EXCEEDED;
+                }
+                if (h > t1 - t) {
                     h = t1 - t;
+                } else if (t + h == t) {
+                    h = std::nextafter(t, t1) - t;
+                }
                 try {
-                    integration_stepper_.try_step(integration_system_, position_, t, h);
+                    if (auto status = integration_stepper_.try_step(std::cref(integration_system_), position_, t, h);
+                        status == boost::numeric::odeint::success) {
+                        if (std::ranges::any_of(position_, [](T value) { return !std::isfinite(value); })) {
+                            return StatusCode::NUMERIC_ERROR;
+                        }
+                        mapTheta(position_, last_theta);
+                    } else if (t + h == t) {
+                        return StatusCode::STEP_SIZE_TOO_SMALL;
+                    }
                 } catch (const std::exception &e) {
                     return StatusCode::FAILURE;
                 }
-                mapTheta(position_, last_theta);
-                if (h * 10000 < t1 - t)
-                    return StatusCode::STEP_SIZE_TOO_SMALL;
             }
         } else {
             while (t1 - t < 0.) {
-                if (h < t1 - t)
+                if (max_iteration-- == 0) {
+                    return StatusCode::MAX_ITERATIONS_EXCEEDED;
+                }
+                if (h < t1 - t) {
                     h = t1 - t;
+                } else if (t + h == t) {
+                    h = std::nextafter(t, t1) - t;
+                }
                 try {
-                    integration_stepper_.try_step(integration_system_, position_, t, h);
+                    if (auto status = integration_stepper_.try_step(std::cref(integration_system_), position_, t, h);
+                        status == boost::numeric::odeint::success) {
+                        if (std::ranges::any_of(position_, [](T value) { return !std::isfinite(value); })) {
+                            return StatusCode::NUMERIC_ERROR;
+                        }
+                        mapTheta(position_, last_theta);
+                    } else if (t + h == t) {
+                        return StatusCode::STEP_SIZE_TOO_SMALL;
+                    }
                 } catch (const std::exception &e) {
                     return StatusCode::FAILURE;
                 }
-                mapTheta(position_, last_theta);
-                if (h * 10000 > t1 - t)
-                    return StatusCode::STEP_SIZE_TOO_SMALL;
             }
         }
         return StatusCode::SUCCESS;
     }
-    int integratorApplyStep(T &t, const T h) {
+    int integratorApplyStep(T &t, T h) {
         if (fixed_) {
             t += h;
             return StatusCode::SUCCESS;
         }
-        T start_time = t;
+        if (t + h == t) {
+            return StatusCode::STEP_SIZE_TOO_SMALL;
+        }
+        T last_theta = position_[2];
         try {
-            integration_stepper_.try_step(integration_system_, position_, t, h);
+            if (auto status = integration_stepper_.try_step(std::cref(integration_system_), position_, t, h);
+                status != boost::numeric::odeint::success) {
+                return StatusCode::FAILURE;
+            }
         } catch (const std::exception &e) {
             return StatusCode::FAILURE;
         }
-        if (t == start_time)
-            return StatusCode::FAILURE;
+        if (std::ranges::any_of(position_, [](T value) { return !std::isfinite(value); })) {
+            return StatusCode::NUMERIC_ERROR;
+        }
+        mapTheta(position_, last_theta);
         return StatusCode::SUCCESS;
     }
     int normalize() { return this->metric_.normalizeTimelikeGeodesic(position_); }

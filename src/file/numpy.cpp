@@ -11,58 +11,71 @@
 
 #include "file/numpy.hpp"
 
-#include <filesystem>
+#include <bit>
 #include <format>
+#include <ios>
+#include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include <boost/numeric/ublas/vector.hpp>
-
-#include "file/writer.hpp"
-
 namespace sbody {
-NumPy::NumPy(std::filesystem::path file_path, std::vector<std::size_t> dimension)
-    : Writer(file_path.stem().empty() ? file_path : file_path.replace_extension(".npy"), std::ios::binary | std::ios::out),
-      dimension_(dimension), file_size_(0) {
-    row_size_ = 1;
-    for (int i : dimension)
-        if (i < 1)
-            throw std::invalid_argument(std::format("NumPy file dimension error: dimension must be greater than 0, got {}", i));
-        else
-            row_size_ *= i;
-    write("\x93NUMPY\x01\x00\x76\x00{'descr': '<f8', 'fortran_order': False, 'shape': (                                        "
-          "                          \n",
-          128);
-}
-NumPy::~NumPy() {
-    if (null_output_)
-        return;
-    try {
-        const int row_number = (file_size_ / row_size_) + (file_size_ % row_size_ != 0);
-        for (int i = row_number * row_size_; i > file_size_; --i)
-            write("\0\0\0\0\0\0\0\0", 8);
-        seekP(61);
-        std::string row_number_string = std::to_string(row_number);
-        write(row_number_string.c_str(), row_number_string.length());
-        for (int i : dimension_)
-            if (i < 1)
-                write(", 1", 3);
-            else {
-                row_number_string = ", " + std::to_string(i);
-                write(row_number_string.c_str(), row_number_string.length());
-            }
-        write("), }", 4);
-    } catch (...) {
-        // Errors while finalizing the file cannot escape the destructor.
+std::string NumPy::formatShape(std::size_t row_number, const std::vector<std::size_t> &dimension) {
+    std::string shape = std::to_string(row_number);
+    for (std::size_t size : dimension) {
+        shape += ", ";
+        shape += std::to_string(size);
     }
+    if (dimension.empty()) {
+        shape += ',';
+    }
+    shape += "), }";
+    return shape;
 }
-void NumPy::save(const double data[], uint length) {
+
+std::size_t NumPy::checkedRowSize(const std::vector<std::size_t> &dimension) {
+    std::size_t row_size = 1;
+    for (std::size_t size : dimension) {
+        if (size == 0) {
+            throw std::invalid_argument("NumPy file dimensions must be greater than zero");
+        } else if (size > MAX_ELEMENT_COUNT / row_size) {
+            throw std::length_error("NumPy row exceeds the maximum number of elements");
+        }
+        row_size *= size;
+    }
+    if (formatShape(MAX_ELEMENT_COUNT / row_size, dimension).size() > SHAPE_CAPACITY) {
+        throw std::length_error("NumPy array shape exceeds the reserved header capacity");
+    }
+    return row_size;
+}
+
+NumPy::NumPy(std::filesystem::path &&file_path, std::vector<std::size_t> &&dimension)
+    : Writer(std::move(file_path), "npy", std::ios::binary), dimension_(std::move(dimension)),
+      row_size_(checkedRowSize(dimension_)), max_file_size_(MAX_ELEMENT_COUNT - MAX_ELEMENT_COUNT % row_size_), file_size_(0) {
+    static_assert(sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
+    static_assert(std::endian::native == std::endian::little || std::endian::native == std::endian::big);
+    const char byte_order = std::endian::native == std::endian::little ? '<' : '>';
+    const std::string header =
+        std::format("{{'descr': '{}f8', 'fortran_order': False, 'shape': ({}\n", byte_order, std::string(SHAPE_CAPACITY, ' '));
+    write("\x93NUMPY\x01\x00\x76\x00", 10);
+    write(header.data(), header.size());
+}
+void NumPy::finalize() {
+    if (std::size_t remainder = file_size_ % row_size_; remainder != 0) {
+        throw std::ios_base::failure(std::format("incomplete NumPy row: expected {} elements, got {}", row_size_, remainder));
+    }
+    const std::string shape = formatShape(file_size_ / row_size_, dimension_);
+    seekP(SHAPE_OFFSET);
+    write(shape.data(), shape.size());
+}
+void NumPy::save(const double data[], std::size_t length) {
+    constexpr std::size_t MAX_WRITE_LENGTH = std::numeric_limits<std::size_t>::max() / sizeof(double);
+    if (length > max_file_size_ - file_size_ || length > MAX_WRITE_LENGTH) {
+        throw std::length_error("NumPy write exceeds the maximum supported size");
+    }
+    write(reinterpret_cast<const char *>(data), sizeof(double) * length);
     file_size_ += length;
-    write(reinterpret_cast<const char *>(data), 8 * length);
 }
-void NumPy::save(double datum) {
-    file_size_ += 1;
-    write(reinterpret_cast<const char *>(&datum), 8);
-}
+void NumPy::save(double datum) { save(&datum, 1); }
 } // namespace sbody

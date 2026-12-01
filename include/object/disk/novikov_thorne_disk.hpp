@@ -20,7 +20,7 @@ class NovikovThorneDisk : public Disk<T> {
   public:
     NovikovThorneDisk(const Metric<T> &metric, T outer_radius)
         : Disk(metric, metric.innermostCircularOrbitRadius().first, outer_radius) {}
-    int Hit(const boost::numeric::ublas::bounded_vector<T, 8> &current,
+    int hit(const boost::numeric::ublas::bounded_vector<T, 8> &current,
             const boost::numeric::ublas::bounded_vector<T, 8> &last) {
         if (!OppositeSign(current[2], last[2]))
             return StatusCode::SUCCESS;

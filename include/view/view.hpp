@@ -12,11 +12,15 @@
 #pragma once
 
 #include <cmath>
+#include <functional>
+#include <limits>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <boost/algorithm/algorithm.hpp>
+#include <boost/math/tools/precision.hpp>
 #include <boost/numeric/odeint.hpp>
 #include <boost/numeric/ublas/matrix.hpp>
 #include <boost/numeric/ublas/vector.hpp>
@@ -45,9 +49,9 @@ namespace sbody {
 template <typename T>
 struct PhotonPathPoint {
     /// Coordinate time along the path.
-    T coordinate_time;
+    T coordinate_time_;
     /// Photon position and velocity in Lagrangian coordinates.
-    boost::numeric::ublas::bounded_vector<T, 8> photon;
+    boost::numeric::ublas::bounded_vector<T, 8> photon_;
 };
 
 template <typename T>
@@ -164,7 +168,7 @@ class View {
      * @param beta y position of the target in the observer's view.
      * @return status
      */
-    int InitializePhoton(boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T alpha, T beta) const {
+    int initializePhoton(boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T alpha, T beta) const {
         return metric_.initializePhoton(photon, photon_time, alpha, beta, r_, r2_, theta_, sin_theta_);
     }
 
@@ -242,24 +246,24 @@ class View {
                                          position[1], sin_theta_object, cos_theta_object, sin_phi_object, cos_phi_object,
                                          t_final_, absolute_accuracy, relative_accuracy);
         GaussNewtonSolver<T, 2, TraceParameters<T>> alpha_beta_solver(traceToPlane, trace_parameters);
-        if (status = alpha_beta_solver.Set(alpha_beta_initial_value); status != StatusCode::SUCCESS)
+        if (status = alpha_beta_solver.set(alpha_beta_initial_value); status != StatusCode::SUCCESS)
             return status;
-        if (status = alpha_beta_solver.Solve(r_object * boost::math::tools::root_epsilon<double>());
+        if (status = alpha_beta_solver.solve(r_object * boost::math::tools::root_epsilon<double>(), 256);
             status != StatusCode::SUCCESS)
             return status;
         // DNewtonRotationMultiFunctionSolver<T, 2, TraceParameters<T>> alpha_beta_rotation_solver(TraceToPlane,
         // trace_parameters); if (alpha_beta_rotation_solver.Set(alpha_beta_initial_value, theta_, sin_theta_, cos_theta_,
         // r_object, sin_theta_object, cos_theta_object, position[3], sin_phi_object, cos_phi_object, SPIN_CENTER_OFFSET *
         // metric_->a_ * sin_theta_object / r_object, 0., true) != StatusCode::SUCCESS ||
-        // alpha_beta_rotation_solver.Solve(r_object * boost::math::tools::root_epsilon<double>()) != StatusCode::SUCCESS) {
+        // alpha_beta_rotation_solver.solve(r_object * boost::math::tools::root_epsilon<double>()) != StatusCode::SUCCESS) {
         // 	DNewtonTranslationMultiFunctionSolver<T, 2, TraceParameters<T>> alpha_beta_translation_solver(TraceToPlane,
         // trace_parameters); 	if (alpha_beta_translation_solver.Set(alpha_beta_rotation_solver.Root(), theta_, sin_theta_,
         // cos_theta_, r_object, sin_theta_object, cos_theta_object, position[3], sin_phi_object, cos_phi_object, true) !=
-        // StatusCode::SUCCESS || alpha_beta_translation_solver.Solve(r_object * boost::math::tools::root_epsilon<double>()) !=
+        // StatusCode::SUCCESS || alpha_beta_translation_solver.solve(r_object * boost::math::tools::root_epsilon<double>()) !=
         // StatusCode::SUCCESS) { 		DirectionMultiFunctionSolver<T, 2, TraceParameters<T>>
         // alpha_beta_direction_solver(TraceToPlane, trace_parameters); 		if (status =
         // alpha_beta_direction_solver.Set(alpha_beta_translation_solver.Root()); status != StatusCode::SUCCESS)
-        // return status; 		if (status = alpha_beta_direction_solver.Solve(r_object *
+        // return status; 		if (status = alpha_beta_direction_solver.solve(r_object *
         // boost::math::tools::root_epsilon<double>()); status != StatusCode::SUCCESS) 			return status;
         // alpha = alpha_beta_direction_solver.Root()(0); 		beta = alpha_beta_direction_solver.Root()(1); 	} else {
         // alpha = alpha_beta_translation_solver.Root()(0); 		beta = alpha_beta_translation_solver.Root()(1);
@@ -268,8 +272,8 @@ class View {
         // 	alpha = alpha_beta_rotation_solver.Root()(0);
         // 	beta = alpha_beta_rotation_solver.Root()(1);
         // }
-        alpha = alpha_beta_solver.Root()(0);
-        beta = alpha_beta_solver.Root()(1);
+        alpha = alpha_beta_solver.root()(0);
+        beta = alpha_beta_solver.root()(1);
         if (!trace_parameters.photon_hit_valid_)
             return StatusCode::NUMERIC_ERROR;
         photon = trace_parameters.photon_hit_;
@@ -299,18 +303,21 @@ class View {
     int photonPath(const boost::numeric::ublas::bounded_vector<T, 8> &target_photon, T propagation_time, T absolute_accuracy,
                    T relative_accuracy, std::vector<PhotonPathPoint<T>> &results) const {
         namespace ublas = boost::numeric::ublas;
-        if (!std::isfinite(propagation_time) || propagation_time <= 0.)
+        if (!std::isfinite(propagation_time) || propagation_time <= 0.) {
             return StatusCode::INVALID_ARGUMENT;
-        for (const T value : target_photon)
-            if (!std::isfinite(value))
+        }
+        for (const T value : target_photon) {
+            if (!std::isfinite(value)) {
                 return StatusCode::INVALID_ARGUMENT;
-
+            }
+        }
         ublas::bounded_vector<T, 8> photon = target_photon;
-        if (int status = metric_.normalizeNullGeodesic(photon, std::abs(target_photon[4])); status != StatusCode::SUCCESS)
+        if (int status = metric_.normalizeNullGeodesic(photon, std::abs(target_photon[4])); status != StatusCode::SUCCESS) {
             return status;
-        if (int status = metric_.lagrangianToHamiltonian(photon); status != StatusCode::SUCCESS)
+        }
+        if (int status = metric_.lagrangianToHamiltonian(photon); status != StatusCode::SUCCESS) {
             return status;
-
+        }
         auto integration_stepper = boost::numeric::odeint::make_dense_output(
             absolute_accuracy, relative_accuracy, boost::numeric::odeint::runge_kutta_dopri5<ublas::bounded_vector<T, 8>>());
         integration_stepper.initialize(photon, 0., 0.01 * target_photon[1]);
@@ -318,20 +325,22 @@ class View {
         std::vector<PhotonPathPoint<T>> trajectory;
         trajectory.push_back({0., photon});
         bool hit_observer = false;
-        constexpr std::size_t MAX_PATH_STEPS = 1'000'000;
+        constexpr std::size_t MAX_PATH_STEPS = 10'000;
         std::size_t step_count = 0;
-
         for (; time_upper < propagation_time && step_count < MAX_PATH_STEPS; ++step_count) {
             try {
-                integration_stepper.do_step(integration_system_);
+                integration_stepper.do_step(std::cref(integration_system_));
             } catch (const std::exception &) {
                 return StatusCode::FAILURE;
             }
             time_upper = integration_stepper.current_time();
             const ublas::bounded_vector<T, 8> &photon_state = integration_stepper.current_state();
-            if (!std::isfinite(photon_state[1]) || photon_state[1] <= 2.)
+            if (!std::isfinite(photon_state[1]) || photon_state[1] <= 2.) {
                 return StatusCode::FALL_INTO_BLACK_HOLE;
-
+            }
+            if (std::ranges::any_of(photon_state, [](T value) { return !std::isfinite(value); })) {
+                return StatusCode::NUMERIC_ERROR;
+            }
             if (time_upper >= propagation_time) {
                 ublas::bounded_vector<T, 8> photon_hit;
                 integration_stepper.calc_state(propagation_time, photon_hit);
@@ -339,20 +348,20 @@ class View {
                 hit_observer = true;
                 break;
             }
-
             denseStepperMapTheta(integration_stepper, last_theta);
             trajectory.push_back({integration_stepper.current_time(), integration_stepper.current_state()});
         }
-        if (!hit_observer)
+        if (!hit_observer) {
             return step_count >= MAX_PATH_STEPS ? StatusCode::MAX_ITERATIONS_EXCEEDED : StatusCode::NUMERIC_ERROR;
-
+        }
         std::vector<PhotonPathPoint<T>> output;
         output.reserve(trajectory.size());
         for (const PhotonPathPoint<T> &point : trajectory) {
-            ublas::bounded_vector<T, 8> lagrangian_photon = point.photon;
-            if (int status = metric_.hamiltonianToLagrangian(lagrangian_photon); status != StatusCode::SUCCESS)
+            ublas::bounded_vector<T, 8> lagrangian_photon = point.photon_;
+            if (int status = metric_.hamiltonianToLagrangian(lagrangian_photon); status != StatusCode::SUCCESS) {
                 return status;
-            output.push_back({point.coordinate_time, std::move(lagrangian_photon)});
+            }
+            output.push_back({point.coordinate_time_, std::move(lagrangian_photon)});
         }
         results = std::move(output);
         return StatusCode::SUCCESS;
@@ -384,13 +393,18 @@ class View {
         integration_stepper.initialize(integration_photon, photon_time, h);
         T photon_last_theta = integration_photon[2], photon_hit_time, photon_hit_time_lower_bound,
           photon_hit_time_upper_bound = photon_time;
-        while (photon_hit_time_upper_bound > params.t_final_) {
+        constexpr std::size_t MAX_PATH_STEPS = 10'000;
+        std::size_t step_count = 0;
+        for (; photon_hit_time_upper_bound > params.t_final_ && step_count < MAX_PATH_STEPS; ++step_count) {
             try {
-                integration_stepper.do_step(params.integration_system_);
+                integration_stepper.do_step(std::cref(params.integration_system_));
             } catch (const std::exception &e) {
                 return StatusCode::FAILURE;
             }
             const boost::numeric::ublas::bounded_vector<T, 8> &photon_state = integration_stepper.current_state();
+            if (std::ranges::any_of(photon_state, [](T value) { return !std::isfinite(value); })) {
+                return StatusCode::NUMERIC_ERROR;
+            }
             if (const T cos_observer_object_photon =
                     (params.x_obj_ - photon_state[1] * sinTheta(photon_state[2]) * std::cos(photon_state[3])) *
                         params.sin_theta_obs_ +
@@ -399,16 +413,20 @@ class View {
                 // photon goes through the plane of the object
                 photon_hit_time_lower_bound = integration_stepper.current_time();
                 boost::numeric::ublas::bounded_vector<T, 8> photon_hit_state;
-                while (photon_hit_time_upper_bound - photon_hit_time_lower_bound > boost::math::tools::root_epsilon<T>()) {
-                    photon_hit_time = 0.5 * (photon_hit_time_upper_bound + photon_hit_time_lower_bound);
+                while (true) {
+                    photon_hit_time = std::midpoint(photon_hit_time_upper_bound, photon_hit_time_lower_bound);
                     integration_stepper.calc_state(photon_hit_time, photon_hit_state);
+                    if (photon_hit_time == photon_hit_time_lower_bound || photon_hit_time == photon_hit_time_upper_bound) {
+                        break;
+                    }
                     if ((params.x_obj_ - photon_hit_state[1] * sinTheta(photon_hit_state[2]) * std::cos(photon_hit_state[3])) *
                                 params.sin_theta_obs_ +
                             (params.z_obj_ - photon_hit_state[1] * cosTheta(photon_hit_state[2])) * params.cos_theta_obs_ >
-                        0.)
+                        0.) {
                         photon_hit_time_lower_bound = photon_hit_time;
-                    else
+                    } else {
                         photon_hit_time_upper_bound = photon_hit_time;
+                    }
                 }
                 // photon in the same plane with the object
                 params.photon_time_ = photon_hit_time - params.r_;
@@ -441,7 +459,7 @@ class View {
         }
         // photon failed to hit the plane, the impact params need to be larger
         delta_apparent_alpha_beta(0) = 1.01;
-        return StatusCode::SCALING_REQUIRED;
+        return step_count >= MAX_PATH_STEPS ? StatusCode::MAX_ITERATIONS_EXCEEDED : StatusCode::SCALING_REQUIRED;
     }
 
     // [OBS-01] formulas/obs/obs.py
@@ -456,6 +474,7 @@ class View {
         record(1) = beta * cos_iota_ + alpha * sin_iota_; // beta
         record(2) = observed_energy / emitted_energy;     // Doppler factor g
         record(3) = photon_time;                          // lookback time
+        record(4) = std::numeric_limits<T>::quiet_NaN();  // magnification is optional
         return StatusCode::SUCCESS;
     }
 
@@ -512,11 +531,21 @@ class View {
         ublas::bounded_vector<T, 3> cone_record[SAMPLE_NUMBER], local_cone_record[SAMPLE_NUMBER], center_photon_velocity;
         metric_.normalizeNullGeodesic(forward_photon);
         metric_.lagrangianToHamiltonian(forward_photon);
+        const T t1 = 1000.;
+        constexpr std::size_t MAX_STEPS = 10'000;
+        const auto observer = [t1, step_count = std::size_t{0}](const auto &, auto t) mutable {
+            if (step_count++ == MAX_STEPS && t < t1) {
+                throw std::runtime_error("Photon integration step limit exceeded");
+            }
+        };
         try {
-            boost::numeric::odeint::integrate_adaptive(integration_stepper, integration_system_, forward_photon, 0.0, 1000.,
-                                                       1.0);
+            boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(integration_system_), forward_photon, 0.0,
+                                                       t1, 1.0, observer);
         } catch (const std::exception &e) {
             return StatusCode::FAILURE;
+        }
+        if (std::ranges::any_of(forward_photon, [](T value) { return !std::isfinite(value); })) {
+            return StatusCode::NUMERIC_ERROR;
         }
         metric_.hamiltonianToLagrangian(forward_photon);
         sphericalToCartesian(forward_photon);
@@ -547,10 +576,13 @@ class View {
 #endif
             metric_.lagrangianToHamiltonian(forward_photon);
             try {
-                boost::numeric::odeint::integrate_adaptive(integration_stepper, integration_system_, forward_photon, 0.0, 1000.,
-                                                           1.0);
+                boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(integration_system_), forward_photon,
+                                                           0.0, t1, 1.0, observer);
             } catch (const std::exception &e) {
                 return StatusCode::FAILURE;
+            }
+            if (std::ranges::any_of(forward_photon, [](T value) { return !std::isfinite(value); })) {
+                return StatusCode::NUMERIC_ERROR;
             }
             metric_.hamiltonianToLagrangian(forward_photon);
             sphericalToCartesian(forward_photon);
@@ -570,6 +602,9 @@ class View {
             cone_local_solid_angle +=
                 triangleArea(photon_in_static_frame_cartesian_position, local_cone_record[i], local_cone_record[i - 1]);
 #endif
+        }
+        if (!std::isfinite(cone_solid_angle) || cone_solid_angle <= 0.) {
+            return StatusCode::NUMERIC_ERROR;
         }
         // The documented magnification is Omega_emit * g / cone_solid_angle.
         magnification = EPSILON_POLYGON_AREA * doppler_factor / cone_solid_angle;
@@ -592,22 +627,20 @@ class View {
         T photon_time;
         int progress_bar_index = -1;
         if (infra_context.progress_bar_ != nullptr) {
-            indicators::BlockProgressBar bar{
+            progress_bar_index = infra_context.progress_bar_->emplace_back(
                 indicators::option::ShowElapsedTime{true}, indicators::option::ShowRemainingTime{true},
                 indicators::option::ForegroundColor{indicators::Color(4)},
-                indicators::option::FontStyles{std::vector<indicators::FontStyle>{indicators::FontStyle::bold}}};
-            bar.set_option(indicators::option::MaxProgress(SAMPLE_NUMBER));
-            bar.set_option(indicators::option::PrefixText("? Shadow"));
-            progress_bar_index = infra_context.progress_bar_->push_back(bar);
+                indicators::option::FontStyles{std::vector<indicators::FontStyle>{indicators::FontStyle::bold}},
+                indicators::option::MaxProgress{SAMPLE_NUMBER}, indicators::option::PrefixText{"? Shadow"});
         }
         for (int i = 0; i < SAMPLE_NUMBER; ++i) {
             const T angle = i * ANGLE_INTERVAL, sin_angle = std::sin(angle), cos_angle = std::cos(angle);
             while (rout - rin > boost::math::tools::root_epsilon<T>() * (rin + rout)) {
                 rmid = 0.5 * (rin + rout);
-                InitializePhoton(photon, photon_time, rmid * cos_angle, rmid * sin_angle);
+                initializePhoton(photon, photon_time, rmid * cos_angle, rmid * sin_angle);
                 h = -1.;
                 while (photon_time > t_final_) {
-                    integration_stepper.try_step(integration_system_, photon, photon_time, h);
+                    integration_stepper.try_step(std::cref(integration_system_), photon, photon_time, h);
                     if (photon[4] >= 1e6 || photon[5] <= 0 || photon[1] <= 0)
                         break;
                 }
@@ -625,7 +658,7 @@ class View {
         }
         if (progress_bar_index >= 0)
             infra_context.progress_bar_->setComplete(progress_bar_index, "! Shadow");
-        return StatusCode::SUCCESS;
+        return record.close();
     }
 
     // int OmegaTest(std::optional<ProgressBar> &bars = std::nullopt) {
@@ -642,8 +675,8 @@ class View {
     // rec[100][3], center_photon[3]; 	T photon_obs_time, area, h, time_limit = 0.; 	boost::numeric::ublas::bounded_vector<T,
     // 8> photon; 	gsl_vector_view ph_view = gsl_vector_view_array(photon.data() + 4, 4); 	NumPy
     // cone_record("Omega_record", {1}); 	bars.value()[0].set_option(indicators::option::MaxProgress(90)); 	for (T
-    // angle = 90; angle > 0; angle -= 1) { 		const T sina = std::sin(angle / 180. * boost::math::constants::pi<T>()),
-    // cosa = std::cos(angle / 180. * boost::math::constants::pi<T>()); 		copy(position_, position_ + 4,
+    // angle = 90; angle > 0; angle -= 1) { 		const T sina = std::sin(angle * DEG_IN_RAD),
+    // cosa = std::cos(angle * DEG_IN_RAD); 		copy(position_, position_ + 4,
     // photon.data()); photon(4) = 1.; photon(5) = sina; 		photon(6) = cosa; 		photon(7) = 0.;
     // gsl_linalg_LU_svx(coordinate_gmunu, perm, &ph_view.vector); 		metric_->NormalizeNullGeodesic(photon);
     // if (photon(5) < 0) { 			photon(5) = -photon(5); 			photon(6) = -photon(6);
@@ -653,8 +686,8 @@ class View {
     // 		photon_obs_time = 0;
     // 		h = 1.;
     // 		int status = 0;
-    // 		boost::numeric::odeint::integrate_adaptive(integration_stepper, integration_system_, photon, time_limit,
-    // -t_final_, 1.0); 		metric_->HamiltonianToLagrangian(photon); 		const T sin_theta
+    // 		boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(integration_system_), photon,
+    // time_limit, -t_final_, 1.0); 		metric_->HamiltonianToLagrangian(photon); 		const T sin_theta
     // =sinTheta(photon[2]), cos_theta =cosTheta(photon[2]), sin_phi = std::sin(photon[3]), cos_phi = std::cos(photon[3]);
     // center_photon[0] = photon[5] * sin_theta * cos_phi + photon[1] * (cos_theta * cos_phi * photon[6] - sin_theta * sin_phi *
     // photon[7]); 		center_photon[1] = photon[5] * sin_theta * sin_phi + photon[1] * (cos_theta * sin_phi *
@@ -672,7 +705,7 @@ class View {
     // 			photon_obs_time = 0;
     // 			h = 1.;
     // 			status = 0;
-    // 			boost::numeric::odeint::integrate_adaptive(integration_stepper, integration_system_, photon,
+    // 			boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(integration_system_), photon,
     // photon_obs_time, time_limit, 1.0); 			metric_->HamiltonianToLagrangian(photon);
     // const T sin_theta =sinTheta(photon[2]), cos_theta =cosTheta(photon[2]), sin_phi = std::sin(photon[3]), cos_phi =
     // std::cos(photon[3]); 			rec[i][0] = photon[5] * sin_theta * cos_phi + photon[1] * (cos_theta * cos_phi *

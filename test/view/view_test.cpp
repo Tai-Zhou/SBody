@@ -74,9 +74,9 @@ State makeTarget(const TraceCase &trace_case) {
 
 class IntegrationOnlySchwarzschild final : public Schwarzschild<double> {
   public:
-    int fastTrace(const double, const double, const double, const double, const double, const double, const double,
-                  double &, double &, boost::numeric::ublas::bounded_vector<double, 8> &, double &, double, double,
-                  const InfraContext &, State *) const override {
+    int fastTrace(const double, const double, const double, const double, const double, const double, const double, double &,
+                  double &, boost::numeric::ublas::bounded_vector<double, 8> &, double &, double, double, const InfraContext &,
+                  State *) const override {
         return StatusCode::FAILURE;
     }
 };
@@ -84,9 +84,9 @@ class IntegrationOnlySchwarzschild final : public Schwarzschild<double> {
 class IntegrationOnlyKerr final : public Kerr<double> {
   public:
     explicit IntegrationOnlyKerr(double spin) : Kerr<double>(spin) {}
-    int fastTrace(const double, const double, const double, const double, const double, const double, const double,
-                  double &, double &, boost::numeric::ublas::bounded_vector<double, 8> &, double &, double, double,
-                  const InfraContext &, State *) const override {
+    int fastTrace(const double, const double, const double, const double, const double, const double, const double, double &,
+                  double &, boost::numeric::ublas::bounded_vector<double, 8> &, double &, double, double, const InfraContext &,
+                  State *) const override {
         return StatusCode::FAILURE;
     }
 };
@@ -102,9 +102,9 @@ void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case,
     InfraContext context(LogLevel::OFF);
     // [RYT-04] include/metric/schwarzschild.hpp: Schwarzschild::fastTrace
     // [RYT-08] include/metric/kerr.hpp: Kerr::fastTrace
-    BOOST_REQUIRE_EQUAL(metric.fastTrace(R_OBSERVER, THETA_OBSERVER, std::sin(THETA_OBSERVER),
-                                         std::cos(THETA_OBSERVER), target[1], target[2], target[3], alpha, beta,
-                                         photon, photon_time, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, context),
+    BOOST_REQUIRE_EQUAL(metric.fastTrace(R_OBSERVER, THETA_OBSERVER, std::sin(THETA_OBSERVER), std::cos(THETA_OBSERVER),
+                                         target[1], target[2], target[3], alpha, beta, photon, photon_time, ABSOLUTE_ACCURACY,
+                                         RELATIVE_ACCURACY, context),
                         StatusCode::SUCCESS);
     if (trace_case.check_schwarzschild_branch) {
         const double impact_parameter = std::hypot(alpha, beta);
@@ -121,10 +121,10 @@ void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case,
 
     State numerical_photon;
     double numerical_photon_time = 0.;
-    TraceParameters<double> parameters(
-        metric, numerical_photon, numerical_photon_time, R_OBSERVER, R_OBSERVER * R_OBSERVER, THETA_OBSERVER,
-        std::sin(THETA_OBSERVER), std::cos(THETA_OBSERVER), target[1], sin_theta_object, cos_theta_object,
-        sin_phi_object, cos_phi_object, -2e4, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY);
+    TraceParameters<double> parameters(metric, numerical_photon, numerical_photon_time, R_OBSERVER, R_OBSERVER * R_OBSERVER,
+                                       THETA_OBSERVER, std::sin(THETA_OBSERVER), std::cos(THETA_OBSERVER), target[1],
+                                       sin_theta_object, cos_theta_object, sin_phi_object, cos_phi_object, -2e4,
+                                       ABSOLUTE_ACCURACY, RELATIVE_ACCURACY);
     ublas::bounded_vector<double, 2> alpha_beta, residual;
     alpha_beta(0) = alpha;
     alpha_beta(1) = beta;
@@ -142,8 +142,7 @@ void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case,
 }
 
 template <typename ReferenceMetric, typename NumericalMetric>
-void checkFallback(const ReferenceMetric &metric, const NumericalMetric &numerical_metric,
-                   const TraceCase &trace_case) {
+void checkFallback(const ReferenceMetric &metric, const NumericalMetric &numerical_metric, const TraceCase &trace_case) {
     State target = makeTarget(trace_case);
     BOOST_REQUIRE_EQUAL(metric.normalizeTimelikeGeodesic(target), StatusCode::SUCCESS);
     InfraContext context(LogLevel::OFF);
@@ -155,9 +154,8 @@ void checkFallback(const ReferenceMetric &metric, const NumericalMetric &numeric
         StatusCode::SUCCESS);
     View<double> view(numerical_metric, R_OBSERVER, THETA_OBSERVER, 0.);
     ublas::bounded_vector<double, 5> record;
-    BOOST_REQUIRE_EQUAL(
-        view.trace(target, TimeSystem::T, record, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, false, false, context),
-        StatusCode::SUCCESS);
+    BOOST_REQUIRE_EQUAL(view.trace(target, TimeSystem::T, record, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, false, false, context),
+                        StatusCode::SUCCESS);
     BOOST_CHECK_SMALL(record[0] - fast_record[0], SCREEN_TOLERANCE);
     BOOST_CHECK_SMALL(record[1] - fast_record[1], SCREEN_TOLERANCE);
     BOOST_CHECK_SMALL(record[2] - fast_record[2], PHOTON_TOLERANCE);
@@ -260,47 +258,46 @@ BOOST_AUTO_TEST_CASE(TestKerrEquatorialFastTrace) {
 }
 
 BOOST_AUTO_TEST_CASE(TestSchwarzschildPhotonPath) {
-    constexpr double observer_radius = 20.;
-    constexpr double observer_theta = std::acos(0.5);
-    constexpr double target_radius = 6.;
-    constexpr double target_phi = 0.5;
+    constexpr double OBSERVER_RADIUS = 20.;
+    constexpr double OBSERVER_THETA = std::acos(0.5);
+    constexpr double TARGET_RADIUS = 6.;
+    constexpr double TARGET_PHI = 0.5;
     const Schwarzschild<double> metric;
-    View<double> view(metric, observer_radius, observer_theta, 0.);
+    View<double> view(metric, OBSERVER_RADIUS, OBSERVER_THETA, 0.);
     State target;
     target.clear();
-    target[1] = target_radius;
+    target[1] = TARGET_RADIUS;
     target[2] = std::acos(-1.) / 2.;
-    target[3] = target_phi;
+    target[3] = TARGET_PHI;
 
     double alpha = 0., beta = 0., photon_time = 0.;
     State target_photon;
     InfraContext context(LogLevel::OFF);
-    BOOST_REQUIRE_EQUAL(
-        metric.fastTrace(observer_radius, observer_theta, std::sin(observer_theta), std::cos(observer_theta),
-                         target[1], target[2], target[3], alpha, beta, target_photon, photon_time, ABSOLUTE_ACCURACY,
-                         RELATIVE_ACCURACY, context),
-        StatusCode::SUCCESS);
+    BOOST_REQUIRE_EQUAL(metric.fastTrace(OBSERVER_RADIUS, OBSERVER_THETA, std::sin(OBSERVER_THETA), std::cos(OBSERVER_THETA),
+                                         target[1], target[2], target[3], alpha, beta, target_photon, photon_time,
+                                         ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, context),
+                        StatusCode::SUCCESS);
 
     std::vector<PhotonPathPoint<double>> path;
     BOOST_REQUIRE_EQUAL(view.photonPath(target_photon, -photon_time, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, path),
                         StatusCode::SUCCESS);
     BOOST_REQUIRE_GT(path.size(), 2);
-    BOOST_CHECK_SMALL(path.front().coordinate_time, 1e-14);
-    BOOST_CHECK_CLOSE_FRACTION(path.back().coordinate_time, -photon_time, 1e-10);
-    BOOST_CHECK_SMALL(path.front().photon[1] - target_radius, 1e-8);
-    BOOST_CHECK_SMALL(phiDifference(path.front().photon[3] - target[3]), 1e-8);
-    BOOST_CHECK_CLOSE_FRACTION(path.front().photon[4], target_photon[4], 1e-12);
-    BOOST_CHECK_SMALL(path.back().photon[1] - observer_radius, 1e-8);
-    BOOST_CHECK_SMALL(path.back().photon[2] - observer_theta, 1e-8);
-    BOOST_CHECK_SMALL(phiDifference(path.back().photon[3]), 1e-8);
-    BOOST_CHECK_CLOSE_FRACTION(path.back().photon[4], 1., 1e-10);
+    BOOST_CHECK_SMALL(path.front().coordinate_time_, 1e-14);
+    BOOST_CHECK_CLOSE_FRACTION(path.back().coordinate_time_, -photon_time, 1e-10);
+    BOOST_CHECK_SMALL(path.front().photon_[1] - TARGET_RADIUS, 1e-8);
+    BOOST_CHECK_SMALL(phiDifference(path.front().photon_[3] - target[3]), 1e-8);
+    BOOST_CHECK_CLOSE_FRACTION(path.front().photon_[4], target_photon[4], 1e-12);
+    BOOST_CHECK_SMALL(path.back().photon_[1] - OBSERVER_RADIUS, 1e-8);
+    BOOST_CHECK_SMALL(path.back().photon_[2] - OBSERVER_THETA, 1e-8);
+    BOOST_CHECK_SMALL(phiDifference(path.back().photon_[3]), 1e-8);
+    BOOST_CHECK_CLOSE_FRACTION(path.back().photon_[4], 1., 1e-10);
     for (std::size_t index = 0; index < path.size(); ++index) {
         BOOST_TEST_CONTEXT("path point " << index) {
-            BOOST_CHECK_GT(path[index].photon[1], 2.);
-            BOOST_CHECK(std::isfinite(path[index].photon[4]));
-            BOOST_CHECK_NE(path[index].photon[4], 0.);
+            BOOST_CHECK_GT(path[index].photon_[1], 2.);
+            BOOST_CHECK(std::isfinite(path[index].photon_[4]));
+            BOOST_CHECK_NE(path[index].photon_[4], 0.);
             if (index > 0)
-                BOOST_CHECK_GT(path[index].coordinate_time, path[index - 1].coordinate_time);
+                BOOST_CHECK_GT(path[index].coordinate_time_, path[index - 1].coordinate_time_);
         }
     }
 }

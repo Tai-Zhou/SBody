@@ -155,7 +155,7 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
         for (std::size_t step = 0;
              step < MAX_INTEGRATION_STEPS && stepper.current_time() > minimum_time && image_count < maximum_crossings; ++step) {
             try {
-                stepper.do_step(integration_system);
+                stepper.do_step(std::cref(integration_system));
             } catch (const std::exception &) {
                 pixel_termination_code = 4;
                 break;

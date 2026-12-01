@@ -80,8 +80,8 @@ BOOST_AUTO_TEST_CASE(TestTwoSidedJacobian) {
     f(1) = 0.5 + std::cos(0.5);
     boost::numeric::ublas::bounded_matrix<long double, 2, 2> jacobian, directional_jacobian;
     long double relative_epsilon = 1e-7;
-    solver.TwoSidedJacobian(x, f, relative_epsilon, jacobian);
-    solver.TwoSidedDirectionalJacobian(x, x_dir, f, relative_epsilon, directional_jacobian);
+    solver.twoSidedJacobian(x, f, relative_epsilon, jacobian);
+    solver.twoSidedDirectionalJacobian(x, x_dir, f, relative_epsilon, directional_jacobian);
     BOOST_CHECK_CLOSE_FRACTION(jacobian(0, 0), directional_jacobian(0, 0), 1e-10);
     BOOST_CHECK_CLOSE_FRACTION(jacobian(0, 1), directional_jacobian(0, 1), 1e-10);
     BOOST_CHECK_CLOSE_FRACTION(jacobian(1, 0), directional_jacobian(1, 0), 1e-10);

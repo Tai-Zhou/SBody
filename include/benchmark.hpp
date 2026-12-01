@@ -11,7 +11,9 @@
 
 #pragma once
 
+#include <cstddef>
+
 namespace sbody {
-	int serialBenchmark();
-	int parallelBenchmark(int thread_num);
+int serialBenchmark();
+int parallelBenchmark(std::size_t thread_num);
 } // namespace sbody
