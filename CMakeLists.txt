@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(SBody VERSION 0.0.7.260316)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_FLAGS_DEBUG "-O0 -g -Wall -Wextra -Wshadow -Wuninitialized")
 set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native -fomit-frame-pointer -fno-math-errno -fno-trapping-math -DNDEBUG")
@@ -12,7 +13,8 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL Linux)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -pthread -fPIC")
 endif()
 
-add_compile_definitions(SBODY_PRECISION=0)
+set(SBODY_PRECISION 1 CACHE STRING "SBody scalar precision (0: float, 1: double, 2: long double, 3: float_quad, 4: float_oct)")
+add_compile_definitions(SBODY_PRECISION=${SBODY_PRECISION})
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
     add_compile_definitions(SBODY_RELEASE)
@@ -27,6 +29,7 @@ endif()
 option(WITH_OPENMP "Enable OpenMP" ON)
 option(WITH_PYTHON "Enable Python binding" ON)
 option(BUILD_DOC_ONLY "Build documentation only" OFF)
+option(BUILD_TESTING "Build SBody tests" OFF)
 
 ###############
 # Doxygen
@@ -76,7 +79,11 @@ FetchContent_MakeAvailable(CLI11 indicators)
 # Boost
 ###############
 
-find_package(Boost 1.71 CONFIG REQUIRED COMPONENTS unit_test_framework)
+if(BUILD_TESTING)
+    find_package(Boost 1.90 CONFIG REQUIRED COMPONENTS unit_test_framework)
+else()
+    find_package(Boost 1.90 CONFIG REQUIRED)
+endif()
 
 if(NOT Boost_FOUND)
     message(FATAL_ERROR "Please install Boost")
@@ -162,11 +169,14 @@ endif()
 # Tests
 ###############
 
+# Regenerate the root CTest manifest when tests are disabled in an existing build.
 enable_testing()
 
-add_subdirectory(test)
+if(BUILD_TESTING)
+    add_subdirectory(test)
 
-add_test(
-    NAME help-message
-    COMMAND sbody -h
-)
+    add_test(
+        NAME help-message
+        COMMAND sbody -h
+    )
+endif()

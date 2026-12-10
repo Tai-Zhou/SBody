@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <cerrno>
 #include <cmath>
 #include <functional>
 #include <numeric>
@@ -26,7 +25,7 @@
 
 #include "infra/infra_context.hpp"
 #include "infra/status.hpp"
-#include "math/scalar.hpp"
+#include "math/geometry.hpp"
 
 namespace sbody {
 /**
@@ -138,6 +137,7 @@ class Metric {
     int localInertialFrame(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem time,
                            boost::numeric::ublas::bounded_matrix<T, 4, 4> &coordinate) const {
         namespace ublas = boost::numeric::ublas;
+        using std::abs, std::isfinite, std::sqrt;
         coordinate = ublas::identity_matrix<T>(4);
         ublas::bounded_matrix<T, 4, 4> metric, product = ublas::identity_matrix<T>(4), product_LU;
         metricTensor(position, metric);
@@ -145,21 +145,23 @@ class Metric {
         for (int i = 0; i < 4; ++i) {
             auto coordinate_row = ublas::matrix_row<ublas::bounded_matrix<T, 4, 4>>(coordinate, i);
             if (i == 0) {
-                if (time == TimeSystem::T)
+                if (time == TimeSystem::T) {
                     std::copy(position.begin() + 5, position.end(), coordinate_row.begin() + 1);
-                else
+                } else {
                     std::copy(position.begin() + 4, position.end(), coordinate_row.begin());
+                }
             } else {
                 product_LU = product;
                 std::iota(permutation.begin(), permutation.end(), 0);
-                if (int status = ublas::lu_factorize(product_LU, permutation); status != StatusCode::SUCCESS)
-                    return status;
+                if (ublas::lu_factorize(product_LU, permutation) != StatusCode::SUCCESS) {
+                    return StatusCode::SINGULAR_MATRIX;
+                }
                 ublas::lu_substitute(product_LU, permutation, coordinate_row);
             }
-            coordinate_row /= std::sqrt(std::abs(dotProduct(position, coordinate_row, coordinate_row, true)));
+            coordinate_row /= sqrt(abs(dotProduct(position, coordinate_row, coordinate_row, true)));
             ublas::matrix_row<ublas::bounded_matrix<T, 4, 4>>(product, i) = ublas::prod(metric, coordinate_row);
         }
-        return std::isfinite(coordinate(3, 0)) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
+        return isfinite(coordinate(3, 0)) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
     }
 
     /**
@@ -182,27 +184,29 @@ class Metric {
 
     // [MET-07] formulas/met/metric.py
     int initializePhoton(boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T alpha, T beta, T r, T r2,
-                         T theta, T sin_theta, T radial_velocity = 1.) const {
+                         T theta, T sin_theta) const {
+        using std::atan2, std::hypot;
         photon[0] = 0.;
         photon[1] = r;
         photon[4] = 1.;
-        photon[5] = radial_velocity;
+        photon[5] = 1.;
         photon_time = r;
-        if (sin_theta < boost::math::tools::root_epsilon<T>()) {
-            const T k = std::hypot(alpha, beta);
+        if (sin_theta < boost::math::tools::epsilon<T>()) {
+            const T k = hypot(alpha, beta);
             if (theta < boost::math::constants::half_pi<T>()) {
-                photon[2] = 1e-15;
+                photon[2] = boost::math::tools::epsilon<T>() * boost::math::constants::pi<T>();
                 photon[3] = atan2(alpha, -beta);
                 photon[6] = -k / r2;
             } else {
-                photon[2] = boost::math::constants::pi<T>() - 1e-15;
+                photon[2] = (1. - boost::math::tools::epsilon<T>()) * boost::math::constants::pi<T>();
                 photon[3] = atan2(alpha, beta);
                 photon[6] = k / r2;
             }
             photon[7] = 0.;
         } else {
             photon[2] = theta;
-            photon[3] = 0., photon[6] = beta / r2;
+            photon[3] = 0.;
+            photon[6] = beta / r2;
             photon[7] = -alpha / (r2 * sin_theta);
         }
         return normalizeNullGeodesic(photon, 1.);
@@ -236,6 +240,7 @@ class Metric {
      * @param r_object radius of the target, \f$r_\text{tar}\f$.
      * @param theta_object theta of the target, \f$\theta_\text{tar}\f$.
      * @param phi_object phi of the target, \f$\phi_\text{tar}\f$.
+     * @param object target Lagrangian state, including the velocity used to select an image at the antipode.
      * @param alpha x position of the target in the observer's view.
      * @param beta y position of the target in the observer's view.
      * @param photon 8 dimensional vector, position and the velocity of the photon traced to the target.
@@ -243,14 +248,13 @@ class Metric {
      * @param absolute_accuracy absolute accuracy for the trace.
      * @param relative_accuracy relative accuracy for the trace.
      * @param infra_context context for log and output.
-     * @param observer_photon optional state of the same photon at the observer, in Lagrangian coordinates and TimeSystem::T.
      * @return status
      */
     virtual int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
-                          const T r_object, const T theta_object, const T phi_object, T &alpha, T &beta,
+                          const T r_object, const T theta_object, const T phi_object,
+                          const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
                           boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy,
-                          T relative_accuracy, const InfraContext &infra_context,
-                          boost::numeric::ublas::bounded_vector<T, 8> *observer_photon = nullptr) const = 0;
+                          T relative_accuracy, const InfraContext &infra_context) const = 0;
 
     virtual int fastShadow(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                            const T alpha, const T beta, const T r_min) const {
@@ -301,25 +305,18 @@ class Metric {
     virtual T photonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &y,
                            const boost::numeric::ublas::bounded_vector<T, 8> &photon_position, TimeSystem object_time,
                            TimeSystem photon_time) const {
-        namespace ublas = boost::numeric::ublas;
-        ublas::bounded_vector<T, 4> u, v;
-        u(0) = 1.;
-        std::copy(y.begin() + 5, y.end(), u.begin() + 1);
-        v(0) = 1.;
-        std::copy(photon_position.begin() + 5, photon_position.end(), v.begin() + 1);
-        if (object_time == TimeSystem::T) {
-            if (photon_time == TimeSystem::T)
-                return -dotProduct(y, u, v, true) / (y[4] * photon_position[4]);
-            return -dotProduct(y, u,
-                               ublas::vector_range<const ublas::bounded_vector<T, 8>>(photon_position, ublas::range(4, 8)),
-                               true) /
-                   y[4];
+        using std::cos;
+        const bool object_uses_t = object_time == TimeSystem::T, photon_uses_t = photon_time == TimeSystem::T;
+        const T object_t = object_uses_t ? T{1.} : y[4], photon_t = photon_uses_t ? T{1.} : photon_position[4];
+        const T object_rate = object_uses_t ? y[4] : T{1.}, photon_rate = photon_uses_t ? photon_position[4] : T{1.};
+        T polar_velocity = y[6];
+        // The object locates the event. The ray can carry a polar offset used by the integrator.
+        if (isPole(y[2]) && y[3] != photon_position[3]) {
+            polar_velocity *= cos(y[3] - photon_position[3]);
         }
-        if (photon_time == TimeSystem::T)
-            return -dotProduct(y, ublas::vector_range<const ublas::bounded_vector<T, 8>>(y, ublas::range(4, 8)), v, true) /
-                   photon_position[4];
-        return -dotProduct(y, ublas::vector_range<const ublas::bounded_vector<T, 8>>(y, ublas::range(4, 8)),
-                           ublas::vector_range<const ublas::bounded_vector<T, 8>>(photon_position, ublas::range(4, 8)), true);
+        return -dotProduct4D(y, object_t, y[5], polar_velocity, y[7], photon_t, photon_position[5], photon_position[6],
+                             photon_position[7]) /
+               (object_rate * photon_rate);
     }
 
     /**

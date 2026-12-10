@@ -12,7 +12,9 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <string>
 #include <vector>
@@ -54,13 +56,40 @@ class File {
     void save(const std::array<double, N> &data) {
         save(data.data(), N);
     }
-    template <std::size_t N>
-    void save(const boost::numeric::ublas::bounded_vector<double, N> &data) {
+    template <typename T, std::size_t N>
+        requires requires(const T &value) { static_cast<double>(value); }
+    void save(const boost::numeric::ublas::bounded_vector<T, N> &data) {
         static_assert(N > 0, "N must be greater than 0");
-        save(data.data().begin(), data.size());
+        if constexpr (std::same_as<T, double>) {
+            save(data.data().begin(), data.size());
+        } else {
+            std::array<double, N> output;
+            for (std::size_t index = 0; index < data.size(); ++index)
+                output[index] = static_cast<double>(data[index]);
+            save(output.data(), data.size());
+        }
     }
     void save(const std::vector<double> &data);
+    template <typename T>
+        requires requires(const T &value) { static_cast<double>(value); }
+    void save(const std::vector<T> &data) {
+        save(std::vector<double>(data.begin(), data.end()));
+    }
+    template <typename T>
+        requires requires(const T &value) { static_cast<double>(value); }
+    void save(std::initializer_list<T> data) {
+        if constexpr (std::same_as<T, double>) {
+            save(data.begin(), data.size());
+        } else {
+            save(std::vector<double>(data.begin(), data.end()));
+        }
+    }
     void save(const double data[], std::size_t length);
     void save(double datum);
+    template <typename T>
+        requires requires(const T &value) { static_cast<double>(value); }
+    void save(const T &value) {
+        save(static_cast<double>(value));
+    }
 };
 } // namespace sbody

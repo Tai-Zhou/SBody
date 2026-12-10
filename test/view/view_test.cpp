@@ -12,6 +12,8 @@
 #define BOOST_TEST_MODULE view_test
 
 #include <cmath>
+#include <limits>
+#include <numbers>
 #include <stdexcept>
 
 #include <boost/test/included/unit_test.hpp>
@@ -74,9 +76,8 @@ State makeTarget(const TraceCase &trace_case) {
 
 class IntegrationOnlySchwarzschild final : public Schwarzschild<double> {
   public:
-    int fastTrace(const double, const double, const double, const double, const double, const double, const double, double &,
-                  double &, boost::numeric::ublas::bounded_vector<double, 8> &, double &, double, double, const InfraContext &,
-                  State *) const override {
+    int fastTrace(double, double, double, double, double, double, double, const State &, double &, double &, State &, double &,
+                  double, double, const InfraContext &) const override {
         return StatusCode::FAILURE;
     }
 };
@@ -84,9 +85,8 @@ class IntegrationOnlySchwarzschild final : public Schwarzschild<double> {
 class IntegrationOnlyKerr final : public Kerr<double> {
   public:
     explicit IntegrationOnlyKerr(double spin) : Kerr<double>(spin) {}
-    int fastTrace(const double, const double, const double, const double, const double, const double, const double, double &,
-                  double &, boost::numeric::ublas::bounded_vector<double, 8> &, double &, double, double, const InfraContext &,
-                  State *) const override {
+    int fastTrace(double, double, double, double, double, double, double, const State &, double &, double &, State &, double &,
+                  double, double, const InfraContext &) const override {
         return StatusCode::FAILURE;
     }
 };
@@ -103,8 +103,8 @@ void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case,
     // [RYT-04] include/metric/schwarzschild.hpp: Schwarzschild::fastTrace
     // [RYT-08] include/metric/kerr.hpp: Kerr::fastTrace
     BOOST_REQUIRE_EQUAL(metric.fastTrace(R_OBSERVER, THETA_OBSERVER, std::sin(THETA_OBSERVER), std::cos(THETA_OBSERVER),
-                                         target[1], target[2], target[3], alpha, beta, photon, photon_time, ABSOLUTE_ACCURACY,
-                                         RELATIVE_ACCURACY, context),
+                                         target[1], target[2], target[3], target, alpha, beta, photon, photon_time,
+                                         ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, context),
                         StatusCode::SUCCESS);
     if (trace_case.check_schwarzschild_branch) {
         const double impact_parameter = std::hypot(alpha, beta);
@@ -119,12 +119,11 @@ void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case,
             BOOST_CHECK_GT(photon[5], 0.);
     }
 
-    State numerical_photon;
     double numerical_photon_time = 0.;
-    TraceParameters<double> parameters(metric, numerical_photon, numerical_photon_time, R_OBSERVER, R_OBSERVER * R_OBSERVER,
-                                       THETA_OBSERVER, std::sin(THETA_OBSERVER), std::cos(THETA_OBSERVER), target[1],
-                                       sin_theta_object, cos_theta_object, sin_phi_object, cos_phi_object, -2e4,
-                                       ABSOLUTE_ACCURACY, RELATIVE_ACCURACY);
+    TraceParameters<double> parameters(metric, numerical_photon_time, R_OBSERVER, R_OBSERVER * R_OBSERVER, THETA_OBSERVER,
+                                       std::sin(THETA_OBSERVER), std::cos(THETA_OBSERVER), target[1], sin_theta_object,
+                                       cos_theta_object, sin_phi_object, cos_phi_object, -2e4, ABSOLUTE_ACCURACY,
+                                       RELATIVE_ACCURACY);
     ublas::bounded_vector<double, 2> alpha_beta, residual;
     alpha_beta(0) = alpha;
     alpha_beta(1) = beta;
@@ -186,17 +185,23 @@ BOOST_AUTO_TEST_CASE(TestPostNewtonianFrequencyShiftAtFiniteObserverRadius) {
                         StatusCode::SUCCESS);
     BOOST_CHECK_CLOSE_FRACTION(record[2], expected, 1e-12);
 
-    State emitted_photon, observed_photon;
+    State emitted_photon;
     double alpha, beta, photon_time;
     BOOST_REQUIRE_EQUAL(metric.fastTrace(observer_radius, THETA_OBSERVER, std::sin(THETA_OBSERVER), std::cos(THETA_OBSERVER),
-                                         target[1], target[2], target[3], alpha, beta, emitted_photon, photon_time,
-                                         ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, context, &observed_photon),
+                                         target[1], target[2], target[3], target, alpha, beta, emitted_photon, photon_time,
+                                         ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, context),
                         StatusCode::SUCCESS);
-    State emitted_cartesian, observed_cartesian;
-    sphericalToCartesian(emitted_photon, emitted_cartesian);
-    sphericalToCartesian(observed_photon, observed_cartesian);
-    for (std::size_t index = 5; index < 8; ++index)
-        BOOST_CHECK_SMALL(emitted_cartesian[index] - observed_cartesian[index], 1e-12);
+
+    const double observer_speed = 0.15;
+    const double observer_lapse_squared = 1. - 2. / observer_radius;
+    const double polar_direction = beta / std::hypot(observer_radius, alpha, beta);
+    const double observer_shift = (1. - observer_speed * polar_direction / std::sqrt(observer_lapse_squared)) *
+                                  std::sqrt(observer_lapse_squared / (observer_lapse_squared - power2(observer_speed)));
+    View<double> moving_view(metric, observer_radius, THETA_OBSERVER, 0., 0., observer_speed);
+    BOOST_REQUIRE_EQUAL(
+        moving_view.trace(target, TimeSystem::T, record, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, false, true, context),
+        StatusCode::SUCCESS);
+    BOOST_CHECK_CLOSE_FRACTION(record[2], expected * observer_shift, 1e-12);
 
     const double emitted_energy = metric.photonEnergy(target, emitted_photon, TimeSystem::T, TimeSystem::T);
     emitted_photon[4] = 2.;
@@ -208,6 +213,166 @@ BOOST_AUTO_TEST_CASE(TestTraceToPlaneAtFastTraceSolution) {
     for (const TraceCase &trace_case : DIRECT_CASES) {
         BOOST_TEST_MESSAGE(trace_case.name);
         checkNumericalPhoton(metric, trace_case);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestSchwarzschildAntipodalEmissionFollowsMotion) {
+    constexpr double PI = std::numbers::pi;
+    const Schwarzschild<double> metric;
+    const InfraContext context(LogLevel::OFF);
+    const double observed_energy = std::sqrt(1. - 2. / R_OBSERVER);
+    for (double theta_observer : {0., 0.7, PI}) {
+        const bool axial = theta_observer == 0. || theta_observer == PI;
+        const double theta_target = PI - theta_observer;
+        const double sin_theta_observer = axial ? 0. : std::sin(theta_observer);
+        View<double> view(metric, R_OBSERVER, theta_observer, 0.);
+        State target = makeTarget({"antipodal", 8., theta_target, PI, false, false, false});
+        for (double direction : {1., -1.}) {
+            const double polar_velocity = direction * 0.015;
+            const double azimuthal_velocity = axial ? 0. : direction * 0.03;
+            const double transverse_speed = std::hypot(polar_velocity, azimuthal_velocity);
+            target[6] = polar_velocity;
+            target[7] = axial ? 0. : azimuthal_velocity / std::sin(theta_target);
+            BOOST_REQUIRE_EQUAL(metric.normalizeTimelikeGeodesic(target), StatusCode::SUCCESS);
+
+            double alpha, beta, photon_time;
+            State photon;
+            BOOST_REQUIRE_EQUAL(metric.fastTrace(R_OBSERVER, theta_observer, sin_theta_observer, std::cos(theta_observer),
+                                                 target[1], target[2], target[3], target, alpha, beta, photon, photon_time,
+                                                 ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, context),
+                                StatusCode::SUCCESS);
+            const double impact = std::hypot(alpha, beta);
+            BOOST_CHECK_CLOSE_FRACTION(impact, 7.228481905356, 1e-10);
+            BOOST_CHECK_SMALL(alpha / impact + azimuthal_velocity / transverse_speed, 1e-12);
+            BOOST_CHECK_SMALL(beta / impact + polar_velocity / transverse_speed, 1e-12);
+            BOOST_CHECK_GT(photon[6] * target[6], 0.);
+            BOOST_CHECK_SMALL(photon[6] * target[7] - photon[7] * target[6], 1e-14);
+            if (axial)
+                BOOST_CHECK_EQUAL(photon[7], 0.);
+            BOOST_CHECK_SMALL(
+                metric.dotProduct4D(photon, 1., photon[5], photon[6], photon[7], 1., photon[5], photon[6], photon[7]), 1e-12);
+
+            ublas::bounded_vector<double, 5> record;
+            BOOST_REQUIRE_EQUAL(
+                view.trace(target, TimeSystem::T, record, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, false, true, context),
+                StatusCode::SUCCESS);
+            BOOST_CHECK_SMALL(record[0] - alpha, 1e-12);
+            BOOST_CHECK_SMALL(record[1] - beta, 1e-12);
+            BOOST_CHECK_SMALL(record[3] - photon_time, 1e-12);
+            const double emitted_energy = metric.photonEnergy(target, photon, TimeSystem::T, TimeSystem::T);
+            BOOST_CHECK_CLOSE_FRACTION(record[2], observed_energy / emitted_energy, 1e-12);
+            photon[6] = -photon[6];
+            photon[7] = -photon[7];
+            BOOST_CHECK_LT(emitted_energy, metric.photonEnergy(target, photon, TimeSystem::T, TimeSystem::T));
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestSchwarzschildPolarEmissionEnergy) {
+    constexpr double PI = std::numbers::pi;
+    const Schwarzschild<double> metric;
+    const InfraContext context(LogLevel::OFF);
+    const double f_observer = 1. - 2. / R_OBSERVER;
+    const auto to_tau = [](State state) {
+        const double rate = state[4];
+        state[4] = 1. / rate;
+        for (int i = 5; i < 8; ++i)
+            state[i] /= rate;
+        return state;
+    };
+
+    for (double pole : {0., PI}) {
+        const double theta_observer = pole == 0. ? 0.7 : 2.4;
+        const double adjacent_pole = pole == 0. ? PI * std::numeric_limits<double>::epsilon() : std::nextafter(PI, 0.);
+        const double near_pole = pole == 0. ? 1e-8 : PI - 1e-8;
+        View<double> view(metric, R_OBSERVER, theta_observer, 0.);
+        for (double theta : {pole, adjacent_pole, near_pole}) {
+            State target = makeTarget({"polar emitter", 8., theta, PI / 2., false, false, false});
+            target[6] = 0.04;
+            BOOST_REQUIRE_EQUAL(metric.normalizeTimelikeGeodesic(target), StatusCode::SUCCESS);
+            // In the polar limit the emitter moves along y and the ray lies in the x-z plane.
+            const double expected_energy = f_observer / target[4];
+            const double tolerance = theta == pole ? 1e-12 : 1e-8;
+            double alpha, beta, photon_time;
+            State photon;
+            BOOST_REQUIRE_EQUAL(metric.fastTrace(R_OBSERVER, theta_observer, std::sin(theta_observer), std::cos(theta_observer),
+                                                 target[1], target[2], target[3], target, alpha, beta, photon, photon_time,
+                                                 ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, context),
+                                StatusCode::SUCCESS);
+            if (theta == pole) {
+                BOOST_CHECK_EQUAL(alpha, 0.);
+                BOOST_CHECK_EQUAL(photon[3], 0.);
+            }
+            const State target_tau = to_tau(target), photon_tau = to_tau(photon);
+            for (TimeSystem object_time : {TimeSystem::T, TimeSystem::TAU}) {
+                const State &object = object_time == TimeSystem::T ? target : target_tau;
+                for (TimeSystem photon_time_system : {TimeSystem::T, TimeSystem::TAU}) {
+                    const State &ray = photon_time_system == TimeSystem::T ? photon : photon_tau;
+                    BOOST_CHECK_CLOSE_FRACTION(metric.photonEnergy(object, ray, object_time, photon_time_system),
+                                               expected_energy, tolerance);
+                }
+                ublas::bounded_vector<double, 5> record;
+                BOOST_REQUIRE_EQUAL(
+                    view.trace(object, object_time, record, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, false, true, context),
+                    StatusCode::SUCCESS);
+                BOOST_CHECK_CLOSE_FRACTION(record[2], std::sqrt(f_observer) / expected_energy, tolerance);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestSchwarzschildPolarObserverEnergyWithOffsetPhoton) {
+    const Schwarzschild<double> metric;
+    constexpr double RADIUS = 20.;
+    for (double pole : {0., std::numbers::pi}) {
+        State observer;
+        observer.clear();
+        observer[1] = RADIUS;
+        observer[2] = pole;
+        observer[6] = 0.3 / RADIUS;
+        BOOST_REQUIRE_EQUAL(metric.normalizeTimelikeGeodesic(observer), StatusCode::SUCCESS);
+
+        State photon;
+        double photon_time;
+        BOOST_REQUIRE_EQUAL(metric.initializePhoton(photon, photon_time, 5., 0., RADIUS, RADIUS * RADIUS, pole, std::sin(pole)),
+                            StatusCode::SUCCESS);
+        BOOST_REQUIRE_NE(photon[2], observer[2]);
+        // At both poles the observer moves along x and the ray's transverse motion is along y.
+        const double expected_energy = (1. - 2. / RADIUS) / observer[4];
+        BOOST_CHECK_CLOSE_FRACTION(metric.photonEnergy(observer, photon, TimeSystem::T, TimeSystem::T), expected_energy, 1e-12);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestPolarObserverFrequencyShift) {
+    constexpr double RADIUS = 20.;
+    constexpr double TRANSVERSE_SPEED = 0.3;
+    constexpr double PI = std::numbers::pi;
+    const double f_observer = 1. - 2. / RADIUS;
+    const double perpendicular_shift = std::sqrt(f_observer / (f_observer - TRANSVERSE_SPEED * TRANSVERSE_SPEED));
+    const Schwarzschild<double> schwarzschild;
+    const PostNewtonian<double> post_newtonian(1);
+    const Metric<double> *metrics[] = {&schwarzschild, &post_newtonian};
+    const InfraContext context(LogLevel::OFF);
+
+    for (const Metric<double> *metric : metrics) {
+        for (double theta : {0., 1e-18, PI}) {
+            BOOST_TEST_CONTEXT(metric->name() << " theta=" << theta) {
+                const double target_theta = theta < PI / 2. ? 0.7 : PI - 0.7;
+                State target = makeTarget({"polar observer", 8., target_theta, PI / 2., false, false, false});
+                BOOST_REQUIRE_EQUAL(metric->normalizeTimelikeGeodesic(target), StatusCode::SUCCESS);
+                const View<double> resting(*metric, RADIUS, theta, 0.);
+                const View<double> moving(*metric, RADIUS, theta, 0., 0., TRANSVERSE_SPEED);
+                ublas::bounded_vector<double, 5> static_record, moving_record;
+                BOOST_REQUIRE_EQUAL(resting.trace(target, TimeSystem::T, static_record, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY,
+                                                  false, true, context),
+                                    StatusCode::SUCCESS);
+                BOOST_REQUIRE_EQUAL(moving.trace(target, TimeSystem::T, moving_record, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY,
+                                                 false, true, context),
+                                    StatusCode::SUCCESS);
+                // The observer's transverse velocity is perpendicular to the ray's meridian.
+                BOOST_CHECK_CLOSE_FRACTION(moving_record[2] / static_record[2], perpendicular_shift, 1e-12);
+            }
+        }
     }
 }
 
@@ -274,7 +439,7 @@ BOOST_AUTO_TEST_CASE(TestSchwarzschildPhotonPath) {
     State target_photon;
     InfraContext context(LogLevel::OFF);
     BOOST_REQUIRE_EQUAL(metric.fastTrace(OBSERVER_RADIUS, OBSERVER_THETA, std::sin(OBSERVER_THETA), std::cos(OBSERVER_THETA),
-                                         target[1], target[2], target[3], alpha, beta, target_photon, photon_time,
+                                         target[1], target[2], target[3], target, alpha, beta, target_photon, photon_time,
                                          ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, context),
                         StatusCode::SUCCESS);
 

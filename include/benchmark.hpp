@@ -11,9 +11,10 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 
 namespace sbody {
-int serialBenchmark();
-int parallelBenchmark(std::size_t thread_num);
+int serialBenchmark(const std::atomic_flag &interrupt_requested);
+int parallelBenchmark(std::size_t thread_num, const std::atomic_flag &interrupt_requested);
 } // namespace sbody

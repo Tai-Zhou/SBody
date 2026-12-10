@@ -63,18 +63,21 @@ struct MetricParameters {
 };
 template <typename T>
 std::unique_ptr<Metric<T>> createMetric(const MetricType type, const MetricParameters<T> &params) {
+    using std::abs;
     switch (type) {
     case MetricType::POST_NEWTONIAN:
-        if (params.PN_ == 1)
+        if (params.PN_ == 1) {
             return std::make_unique<PN1<T>>(params.PN1_);
+        }
         return std::make_unique<PostNewtonian<T>>(params.PN_);
     case MetricType::SCHWARZSCHILD:
         return std::make_unique<Schwarzschild<T>>();
     case MetricType::REISSNER_NORDSTROM:
         return std::make_unique<ReissnerNordstrom<T>>(params.charge_);
     case MetricType::KERR:
-        if (std::abs(params.spin_) < boost::math::tools::forth_root_epsilon<T>())
+        if (abs(params.spin_) < boost::math::tools::forth_root_epsilon<T>()) {
             return std::make_unique<Schwarzschild<T>>();
+        }
         return std::make_unique<Kerr<T>>(params.spin_);
     case MetricType::KERR_NEWMAN:
         return std::make_unique<KerrNewman<T>>(params.spin_, params.charge_);

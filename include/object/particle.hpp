@@ -65,41 +65,38 @@ class Particle : public Object<T> {
     // [ORB-13] formulas/orb/orbit.py
     int initializeKeplerian(T a, T e, T inclination, T periapsis, T ascending_node, T true_anomaly, T observer_inclination = 0.,
                             T observer_rotation = 0.) {
+        using std::abs, std::copysign, std::cos, std::sin, std::sqrt;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::GEODESIC);
             status != StatusCode::SUCCESS)
             return status;
         position_[0] = 0.;
         periapsis += true_anomaly;
-        T r = a * (1. - e * e) / (1. + e * std::cos(true_anomaly));
-        const T tp1 = -r * std::cos(periapsis), tp2 = -r * std::sin(periapsis) * std::cos(inclination);
-        const T xp1 = tp1 * std::cos(ascending_node) - tp2 * std::sin(ascending_node),
-                xp2 = tp2 * std::cos(ascending_node) + tp1 * std::sin(ascending_node),
-                xp3 = -r * std::sin(periapsis) * std::sin(inclination);
-        position_[1] =
-            (xp1 * std::cos(observer_rotation) + xp2 * std::sin(observer_rotation)) * std::cos(observer_inclination) +
-            xp3 * std::sin(observer_inclination);
-        position_[2] = xp2 * std::cos(observer_rotation) - xp1 * std::sin(observer_rotation);
-        position_[3] = xp3 * std::cos(observer_inclination) -
-                       (xp1 * std::cos(observer_rotation) + xp2 * std::sin(observer_rotation)) * std::sin(observer_inclination);
+        T r = a * (1. - e * e) / (1. + e * cos(true_anomaly));
+        const T tp1 = -r * cos(periapsis), tp2 = -r * sin(periapsis) * cos(inclination);
+        const T xp1 = tp1 * cos(ascending_node) - tp2 * sin(ascending_node),
+                xp2 = tp2 * cos(ascending_node) + tp1 * sin(ascending_node), xp3 = -r * sin(periapsis) * sin(inclination);
+        position_[1] = (xp1 * cos(observer_rotation) + xp2 * sin(observer_rotation)) * cos(observer_inclination) +
+                       xp3 * sin(observer_inclination);
+        position_[2] = xp2 * cos(observer_rotation) - xp1 * sin(observer_rotation);
+        position_[3] = xp3 * cos(observer_inclination) -
+                       (xp1 * cos(observer_rotation) + xp2 * sin(observer_rotation)) * sin(observer_inclination);
         if (fixed_) {
             position_[5] = 0.;
             position_[6] = 0.;
             position_[7] = 0.;
         } else {
-            const T vphi = std::sqrt((1 - e * e) * a) / r,
-                    vr = std::copysign(squareRoot(2. / r - 1. / a - vphi * vphi), phiDifference(true_anomaly));
-            const T tp5 = vphi * std::sin(periapsis) - vr * std::cos(periapsis),
-                    tp6 = -(vphi * std::cos(periapsis) + vr * std::sin(periapsis)) * std::cos(inclination);
-            const T xp5 = tp5 * std::cos(ascending_node) - tp6 * std::sin(ascending_node),
-                    xp6 = tp5 * std::sin(ascending_node) + tp6 * std::cos(ascending_node),
-                    xp7 = -(vphi * std::cos(periapsis) + vr * std::sin(periapsis)) * std::sin(inclination);
-            position_[5] =
-                (xp5 * std::cos(observer_rotation) + xp6 * std::sin(observer_rotation)) * std::cos(observer_inclination) +
-                xp7 * std::sin(observer_inclination);
-            position_[6] = xp6 * std::cos(observer_rotation) - xp5 * std::sin(observer_rotation);
-            position_[7] =
-                xp7 * std::cos(observer_inclination) -
-                (xp5 * std::cos(observer_rotation) + xp6 * std::sin(observer_rotation)) * std::sin(observer_inclination);
+            const T vphi = sqrt((1 - e * e) * a) / r,
+                    vr = copysign(squareRoot(2. / r - 1. / a - vphi * vphi), phiDifference(true_anomaly));
+            const T tp5 = vphi * sin(periapsis) - vr * cos(periapsis),
+                    tp6 = -(vphi * cos(periapsis) + vr * sin(periapsis)) * cos(inclination);
+            const T xp5 = tp5 * cos(ascending_node) - tp6 * sin(ascending_node),
+                    xp6 = tp5 * sin(ascending_node) + tp6 * cos(ascending_node),
+                    xp7 = -(vphi * cos(periapsis) + vr * sin(periapsis)) * sin(inclination);
+            position_[5] = (xp5 * cos(observer_rotation) + xp6 * sin(observer_rotation)) * cos(observer_inclination) +
+                           xp7 * sin(observer_inclination);
+            position_[6] = xp6 * cos(observer_rotation) - xp5 * sin(observer_rotation);
+            position_[7] = xp7 * cos(observer_inclination) -
+                           (xp5 * cos(observer_rotation) + xp6 * sin(observer_rotation)) * sin(observer_inclination);
         }
         cartesianToSpherical(position_);
         return this->metric_.normalizeTimelikeGeodesic(position_);
@@ -107,17 +104,18 @@ class Particle : public Object<T> {
     // [ORB-11] formulas/orb/orbit.py
     int initializeGeodesic(T orbital_radius, T inclination, T periapsis, T ascending_node, T v_r, T v_phi,
                            T observer_inclination, T observer_rotation) {
+        using std::cos, std::sin;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::GEODESIC);
-            status != StatusCode::SUCCESS)
+            status != StatusCode::SUCCESS) {
             return status;
-        const T sin_inclination = std::sin(inclination), cos_inclination = std::cos(inclination);
-        const T sin_periapsis = std::sin(periapsis), cos_periapsis = std::cos(periapsis);
-        const T sin_ascending_node = std::sin(ascending_node), cos_ascending_node = std::cos(ascending_node);
-        const T sin_observer_inclination = std::sin(observer_inclination),
-                cos_observer_inclination = std::cos(observer_inclination);
-        const T sin_observer_rotation = std::sin(observer_rotation), cos_observer_rotation = std::cos(observer_rotation);
+        }
+        const T sin_inclination = sin(inclination), cos_inclination = cos(inclination);
+        const T sin_periapsis = sin(periapsis), cos_periapsis = cos(periapsis);
+        const T sin_ascending_node = sin(ascending_node), cos_ascending_node = cos(ascending_node);
+        const T sin_observer_inclination = sin(observer_inclination), cos_observer_inclination = cos(observer_inclination);
+        const T sin_observer_rotation = sin(observer_rotation), cos_observer_rotation = cos(observer_rotation);
         position_[0] = 0.;
-        const T tp1 = -orbital_radius * std::cos(periapsis), tp2 = -orbital_radius * sin_periapsis * cos_inclination;
+        const T tp1 = -orbital_radius * cos(periapsis), tp2 = -orbital_radius * sin_periapsis * cos_inclination;
         const T xp1 = tp1 * cos_ascending_node - tp2 * sin_ascending_node,
                 xp2 = tp2 * cos_ascending_node + tp1 * sin_ascending_node,
                 xp3 = -orbital_radius * sin_periapsis * sin_inclination;
@@ -148,17 +146,17 @@ class Particle : public Object<T> {
     // [ORB-12] formulas/orb/orbit.py
     int initializeKerrGeodesicWithEnergyAndAxialAngularMomentum(T orbital_radius, T inclination, T periapsis, T ascending_node,
                                                                 T E, T L_z, T observer_inclination, T observer_rotation) {
+        using std::cos, std::isfinite, std::sin, std::sqrt;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::GEODESIC);
             status != StatusCode::SUCCESS)
             return status;
-        const T sin_inclination = std::sin(inclination), cos_inclination = std::cos(inclination);
-        const T sin_periapsis = std::sin(periapsis), cos_periapsis = std::cos(periapsis);
-        const T sin_ascending_node = std::sin(ascending_node), cos_ascending_node = std::cos(ascending_node);
-        const T sin_observer_inclination = std::sin(observer_inclination),
-                cos_observer_inclination = std::cos(observer_inclination);
-        const T sin_observer_rotation = std::sin(observer_rotation), cos_observer_rotation = std::cos(observer_rotation);
+        const T sin_inclination = sin(inclination), cos_inclination = cos(inclination);
+        const T sin_periapsis = sin(periapsis), cos_periapsis = cos(periapsis);
+        const T sin_ascending_node = sin(ascending_node), cos_ascending_node = cos(ascending_node);
+        const T sin_observer_inclination = sin(observer_inclination), cos_observer_inclination = cos(observer_inclination);
+        const T sin_observer_rotation = sin(observer_rotation), cos_observer_rotation = cos(observer_rotation);
         position_[0] = 0.;
-        const T tp1 = -orbital_radius * std::cos(periapsis), tp2 = -orbital_radius * sin_periapsis * cos_inclination;
+        const T tp1 = -orbital_radius * cos(periapsis), tp2 = -orbital_radius * sin_periapsis * cos_inclination;
         const T xp1 = tp1 * cos_ascending_node - tp2 * sin_ascending_node,
                 xp2 = tp2 * cos_ascending_node + tp1 * sin_ascending_node,
                 xp3 = -orbital_radius * sin_periapsis * sin_inclination;
@@ -186,47 +184,45 @@ class Particle : public Object<T> {
         dynamic_cast<const Kerr<T> &>(this->metric_).energyAxialAngularMomentumToVelocity(position_, time_, E, L_z);
         // the desired dtheta/dt can be derived from the ratio and dphi/dt
         position_[6] *= position_[7];
-        position_[5] = std::sqrt((-power2(position_[4]) - metric(0, 0) - metric(2, 2) * power2(position_[6]) -
-                                  metric(3, 3) * power2(position_[7]) - 2. * metric(0, 3) * position_[7]) /
-                                 metric(1, 1));
-        return std::isnan(position_[5]) ? StatusCode::DOMAIN_ERROR : StatusCode::SUCCESS;
+        position_[5] = sqrt((-power2(position_[4]) - metric(0, 0) - metric(2, 2) * power2(position_[6]) -
+                             metric(3, 3) * power2(position_[7]) - 2. * metric(0, 3) * position_[7]) /
+                            metric(1, 1));
+        return isfinite(position_[5]) ? StatusCode::SUCCESS : StatusCode::DOMAIN_ERROR;
     }
     // [ORB-14] formulas/orb/orbit.py
     int initializeSchwarzschildKeplerianPericenter(T a, T e, T inclination, T periapsis, T ascending_node,
                                                    T observer_inclination, T observer_rotation) {
+        using std::cos, std::sin, std::sqrt;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::GEODESIC);
-            status != StatusCode::SUCCESS)
+            status != StatusCode::SUCCESS) {
             return status;
+        }
         position_[0] = 0.;
         T r = a * (1. - e); // pericenter
-        const T tp1 = -r * std::cos(periapsis), tp2 = -r * std::sin(periapsis) * std::cos(inclination);
-        const T xp1 = tp1 * std::cos(ascending_node) - tp2 * std::sin(ascending_node),
-                xp2 = tp2 * std::cos(ascending_node) + tp1 * std::sin(ascending_node),
-                xp3 = -r * std::sin(periapsis) * std::sin(inclination);
-        position_[1] =
-            (xp1 * std::cos(observer_rotation) + xp2 * std::sin(observer_rotation)) * std::cos(observer_inclination) +
-            xp3 * std::sin(observer_inclination);
-        position_[2] = xp2 * std::cos(observer_rotation) - xp1 * std::sin(observer_rotation);
-        position_[3] = xp3 * std::cos(observer_inclination) -
-                       (xp1 * std::cos(observer_rotation) + xp2 * std::sin(observer_rotation)) * std::sin(observer_inclination);
+        const T tp1 = -r * cos(periapsis), tp2 = -r * sin(periapsis) * cos(inclination);
+        const T xp1 = tp1 * cos(ascending_node) - tp2 * sin(ascending_node),
+                xp2 = tp2 * cos(ascending_node) + tp1 * sin(ascending_node), xp3 = -r * sin(periapsis) * sin(inclination);
+        position_[1] = (xp1 * cos(observer_rotation) + xp2 * sin(observer_rotation)) * cos(observer_inclination) +
+                       xp3 * sin(observer_inclination);
+        position_[2] = xp2 * cos(observer_rotation) - xp1 * sin(observer_rotation);
+        position_[3] = xp3 * cos(observer_inclination) -
+                       (xp1 * cos(observer_rotation) + xp2 * sin(observer_rotation)) * sin(observer_inclination);
         if (fixed_) {
             position_[5] = 0.;
             position_[6] = 0.;
             position_[7] = 0.;
         } else {
-            const T E = (a - 2.) / std::sqrt(a * (a - 3.));
-            const T vphi = std::sqrt(E * E * r * (r - 2.) - power2(r - 2.)) / (r * E);
-            const T tp5 = vphi * std::sin(periapsis), tp6 = -vphi * std::cos(periapsis) * std::cos(inclination);
-            const T xp5 = tp5 * std::cos(ascending_node) - tp6 * std::sin(ascending_node),
-                    xp6 = tp5 * std::sin(ascending_node) + tp6 * std::cos(ascending_node),
-                    xp7 = -vphi * std::cos(periapsis) * std::sin(inclination);
-            position_[5] =
-                (xp5 * std::cos(observer_rotation) + xp6 * std::sin(observer_rotation)) * std::cos(observer_inclination) +
-                xp7 * std::sin(observer_inclination);
-            position_[6] = xp6 * std::cos(observer_rotation) - xp5 * std::sin(observer_rotation);
-            position_[7] =
-                xp7 * std::cos(observer_inclination) -
-                (xp5 * std::cos(observer_rotation) + xp6 * std::sin(observer_rotation)) * std::sin(observer_inclination);
+            const T E = (a - 2.) / sqrt(a * (a - 3.));
+            const T vphi = sqrt(E * E * r * (r - 2.) - power2(r - 2.)) / (r * E);
+            const T tp5 = vphi * sin(periapsis), tp6 = -vphi * cos(periapsis) * cos(inclination);
+            const T xp5 = tp5 * cos(ascending_node) - tp6 * sin(ascending_node),
+                    xp6 = tp5 * sin(ascending_node) + tp6 * cos(ascending_node),
+                    xp7 = -vphi * cos(periapsis) * sin(inclination);
+            position_[5] = (xp5 * cos(observer_rotation) + xp6 * sin(observer_rotation)) * cos(observer_inclination) +
+                           xp7 * sin(observer_inclination);
+            position_[6] = xp6 * cos(observer_rotation) - xp5 * sin(observer_rotation);
+            position_[7] = xp7 * cos(observer_inclination) -
+                           (xp5 * cos(observer_rotation) + xp6 * sin(observer_rotation)) * sin(observer_inclination);
         }
         cartesianToSpherical(position_);
         return this->metric_.normalizeTimelikeGeodesic(position_);
@@ -234,39 +230,35 @@ class Particle : public Object<T> {
     // [ORB-14] formulas/orb/orbit.py
     int initializeSchwarzschildKeplerianApocenter(T a, T e, T inclination, T periapsis, T ascending_node,
                                                   T observer_inclination, T observer_rotation) {
+        using std::cos, std::sin, std::sqrt;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::GEODESIC);
             status != StatusCode::SUCCESS)
             return status;
         position_[0] = 0.;
         T r = a * (1. + e); // apocenter
-        const T tp1 = r * std::cos(periapsis), tp2 = r * std::sin(periapsis) * std::cos(inclination);
-        const T xp1 = tp1 * std::cos(ascending_node) - tp2 * std::sin(ascending_node),
-                xp2 = tp2 * std::cos(ascending_node) + tp1 * std::sin(ascending_node),
-                xp3 = r * std::sin(periapsis) * std::sin(inclination);
-        position_[1] =
-            (xp1 * std::cos(observer_rotation) + xp2 * std::sin(observer_rotation)) * std::cos(observer_inclination) +
-            xp3 * std::sin(observer_inclination);
-        position_[2] = xp2 * std::cos(observer_rotation) - xp1 * std::sin(observer_rotation);
-        position_[3] = xp3 * std::cos(observer_inclination) -
-                       (xp1 * std::cos(observer_rotation) + xp2 * std::sin(observer_rotation)) * std::sin(observer_inclination);
+        const T tp1 = r * cos(periapsis), tp2 = r * sin(periapsis) * cos(inclination);
+        const T xp1 = tp1 * cos(ascending_node) - tp2 * sin(ascending_node),
+                xp2 = tp2 * cos(ascending_node) + tp1 * sin(ascending_node), xp3 = r * sin(periapsis) * sin(inclination);
+        position_[1] = (xp1 * cos(observer_rotation) + xp2 * sin(observer_rotation)) * cos(observer_inclination) +
+                       xp3 * sin(observer_inclination);
+        position_[2] = xp2 * cos(observer_rotation) - xp1 * sin(observer_rotation);
+        position_[3] = xp3 * cos(observer_inclination) -
+                       (xp1 * cos(observer_rotation) + xp2 * sin(observer_rotation)) * sin(observer_inclination);
         if (fixed_) {
             position_[5] = 0.;
             position_[6] = 0.;
             position_[7] = 0.;
         } else {
-            const T E = (a - 2.) / std::sqrt(a * (a - 3.));
-            const T vphi = std::sqrt(E * E * r * (r - 2.) - power2(r - 2.)) / (r * E);
-            const T tp5 = -vphi * std::sin(periapsis), tp6 = vphi * std::cos(periapsis) * std::cos(inclination);
-            const T xp5 = tp5 * std::cos(ascending_node) - tp6 * std::sin(ascending_node),
-                    xp6 = tp5 * std::sin(ascending_node) + tp6 * std::cos(ascending_node),
-                    xp7 = vphi * std::cos(periapsis) * std::sin(inclination);
-            position_[5] =
-                (xp5 * std::cos(observer_rotation) + xp6 * std::sin(observer_rotation)) * std::cos(observer_inclination) +
-                xp7 * std::sin(observer_inclination);
-            position_[6] = xp6 * std::cos(observer_rotation) - xp5 * std::sin(observer_rotation);
-            position_[7] =
-                xp7 * std::cos(observer_inclination) -
-                (xp5 * std::cos(observer_rotation) + xp6 * std::sin(observer_rotation)) * std::sin(observer_inclination);
+            const T E = (a - 2.) / sqrt(a * (a - 3.));
+            const T vphi = sqrt(E * E * r * (r - 2.) - power2(r - 2.)) / (r * E);
+            const T tp5 = -vphi * sin(periapsis), tp6 = vphi * cos(periapsis) * cos(inclination);
+            const T xp5 = tp5 * cos(ascending_node) - tp6 * sin(ascending_node),
+                    xp6 = tp5 * sin(ascending_node) + tp6 * cos(ascending_node), xp7 = vphi * cos(periapsis) * sin(inclination);
+            position_[5] = (xp5 * cos(observer_rotation) + xp6 * sin(observer_rotation)) * cos(observer_inclination) +
+                           xp7 * sin(observer_inclination);
+            position_[6] = xp6 * cos(observer_rotation) - xp5 * sin(observer_rotation);
+            position_[7] = xp7 * cos(observer_inclination) -
+                           (xp5 * cos(observer_rotation) + xp6 * sin(observer_rotation)) * sin(observer_inclination);
         }
         cartesianToSpherical(position_);
         return this->metric_.normalizeTimelikeGeodesic(position_);
@@ -281,9 +273,11 @@ class Particle : public Object<T> {
     }
     // [ORB-08] formulas/orb/orbit.py
     int initializeCircular(T r, T phi, T v_phi_ratio) {
+        using std::sqrt;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::CIRCULAR);
-            status != StatusCode::SUCCESS)
+            status != StatusCode::SUCCESS) {
             return status;
+        }
         position_[0] = 0.;
         position_[1] = r;
         position_[2] = boost::math::constants::half_pi<T>();
@@ -295,7 +289,7 @@ class Particle : public Object<T> {
         } else {
             position_[5] = 0.;
             position_[6] = 0.;
-            position_[7] = v_phi_ratio / (r * std::sqrt(r));
+            position_[7] = v_phi_ratio / (r * sqrt(r));
         }
         return this->metric_.normalizeTimelikeGeodesic(position_);
     }
@@ -322,27 +316,29 @@ class Particle : public Object<T> {
     }
     // [ORB-10] formulas/orb/orbit.py
     int initializeCylindrical(T r, T phi, T z, T v_z, T v_phi, bool fixed_energy) {
+        using std::atan2, std::cos, std::hypot, std::sin;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_,
                                                             fixed_energy ? MotionMode::CYLINDRICAL_FIXED_ENERGY
                                                                          : MotionMode::CYLINDRICAL);
             status != StatusCode::SUCCESS)
             return status;
         position_[0] = 0.;
-        position_[1] = std::hypot(r, z);
-        position_[2] = std::atan2(r, z);
+        position_[1] = hypot(r, z);
+        position_[2] = atan2(r, z);
         position_[3] = phi;
         if (fixed_) {
             position_[5] = 0.;
             position_[6] = 0.;
             position_[7] = 0.;
         } else {
-            position_[5] = v_z * std::cos(position_[2]);
-            position_[6] = -v_z * std::sin(position_[2]) / position_[1];
+            position_[5] = v_z * cos(position_[2]);
+            position_[6] = -v_z * sin(position_[2]) / position_[1];
             position_[7] = v_phi;
         }
         return this->metric_.normalizeTimelikeGeodesic(position_);
     }
     int integratorApply(T &t, T t1, T &h, std::size_t max_iteration = 10000) {
+        using std::abs, std::copysign, std::isfinite, std::nextafter, std::sqrt;
         if (fixed_) {
             t = t1;
             return StatusCode::SUCCESS;
@@ -351,12 +347,12 @@ class Particle : public Object<T> {
             return StatusCode::SUCCESS;
         }
         if (h == 0.) {
-            h = std::abs(t1 - t);
+            h = abs(t1 - t);
             if (h > 1.) {
-                h = std::sqrt(h);
+                h = sqrt(h);
             }
         }
-        h = std::copysign(h, t1 - t);
+        h = copysign(h, t1 - t);
         T last_theta = position_[2];
         if (h > 0) {
             while (t1 - t > 0.) {
@@ -366,12 +362,12 @@ class Particle : public Object<T> {
                 if (h > t1 - t) {
                     h = t1 - t;
                 } else if (t + h == t) {
-                    h = std::nextafter(t, t1) - t;
+                    h = nextafter(t, t1) - t;
                 }
                 try {
                     if (auto status = integration_stepper_.try_step(std::cref(integration_system_), position_, t, h);
                         status == boost::numeric::odeint::success) {
-                        if (std::ranges::any_of(position_, [](T value) { return !std::isfinite(value); })) {
+                        if (std::ranges::any_of(position_, [](T value) { return !isfinite(value); })) {
                             return StatusCode::NUMERIC_ERROR;
                         }
                         mapTheta(position_, last_theta);
@@ -390,12 +386,12 @@ class Particle : public Object<T> {
                 if (h < t1 - t) {
                     h = t1 - t;
                 } else if (t + h == t) {
-                    h = std::nextafter(t, t1) - t;
+                    h = nextafter(t, t1) - t;
                 }
                 try {
                     if (auto status = integration_stepper_.try_step(std::cref(integration_system_), position_, t, h);
                         status == boost::numeric::odeint::success) {
-                        if (std::ranges::any_of(position_, [](T value) { return !std::isfinite(value); })) {
+                        if (std::ranges::any_of(position_, [](T value) { return !isfinite(value); })) {
                             return StatusCode::NUMERIC_ERROR;
                         }
                         mapTheta(position_, last_theta);
@@ -410,6 +406,7 @@ class Particle : public Object<T> {
         return StatusCode::SUCCESS;
     }
     int integratorApplyStep(T &t, T h) {
+        using std::isfinite;
         if (fixed_) {
             t += h;
             return StatusCode::SUCCESS;
@@ -426,7 +423,7 @@ class Particle : public Object<T> {
         } catch (const std::exception &e) {
             return StatusCode::FAILURE;
         }
-        if (std::ranges::any_of(position_, [](T value) { return !std::isfinite(value); })) {
+        if (std::ranges::any_of(position_, [](T value) { return !isfinite(value); })) {
             return StatusCode::NUMERIC_ERROR;
         }
         mapTheta(position_, last_theta);
@@ -512,6 +509,7 @@ class Hotspot : public Particle<T> {
           luminosity_(luminosity), luminosity_mu_(luminosity_mu), luminosity_sigma_(luminosity_sigma) {}
     // [OBS-04] formulas/obs/obs.py
     T luminosity(T t) const {
+        using std::exp;
         T intrinsic_time = this->time_ == TimeSystem::T ? this->position_[0] : t;
         return luminosity_ * exp(-0.5 * power2((intrinsic_time - luminosity_mu_) / luminosity_sigma_));
     }
@@ -532,6 +530,7 @@ class Hotspot : public Particle<T> {
     // [OBS-04] formulas/obs/obs.py
     static T spectralDensityAtProperTime(T proper_time, T doppler_factor, T spectral_index, T luminosity, T peak_time,
                                          T width) {
+        using std::exp;
         return luminosity * pow(doppler_factor, spectral_index) * exp(-0.5 * power2((proper_time - peak_time) / width));
     }
 };

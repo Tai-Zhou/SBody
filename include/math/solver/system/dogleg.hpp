@@ -12,6 +12,7 @@
 #pragma once
 
 #include <boost/numeric/ublas/vector_expression.hpp>
+#include <cmath>
 #include <numeric>
 
 #include "infra/status.hpp"
@@ -58,6 +59,7 @@ class DoglegSolver : public NonlinearSystemSolver<T, N, Parameter> {
     }
     int iterate() override {
         namespace ublas = boost::numeric::ublas;
+        using std::isfinite, std::sqrt;
         if (trust_radius_ < std::max(T{1.}, ublas::norm_2(this->x_)) * boost::math::tools::epsilon<T>() * 100.) {
             return StatusCode::TRUST_REGION_TOO_SMALL;
         }
@@ -73,15 +75,15 @@ class DoglegSolver : public NonlinearSystemSolver<T, N, Parameter> {
         gradient_ = ublas::prod(ublas::trans(jacobian_), this->f_);
         B_ = ublas::prod(ublas::trans(jacobian_), jacobian_);
         std::iota(permutation_.begin(), permutation_.end(), 0);
-        if (status = ublas::lu_factorize(jacobian_, permutation_); status != StatusCode::SUCCESS) {
-            return status;
+        if (ublas::lu_factorize(jacobian_, permutation_) != StatusCode::SUCCESS) {
+            return StatusCode::SINGULAR_MATRIX;
         }
         this->dx_ = -this->f_;
         ublas::lu_substitute(jacobian_, permutation_, this->dx_);
         T dx_norm = ublas::norm_2(this->dx_);
         if (dx_norm > trust_radius_) {
             const T curvature = ublas::inner_prod(gradient_, ublas::prod(B_, gradient_));
-            if (!std::isfinite(curvature) || curvature <= T{0.}) {
+            if (!isfinite(curvature) || curvature <= T{0.}) {
                 return StatusCode::NUMERIC_ERROR;
             }
             cauchy_ = -(ublas::norm_2_square(gradient_) / curvature) * gradient_;
@@ -94,7 +96,7 @@ class DoglegSolver : public NonlinearSystemSolver<T, N, Parameter> {
                 const T a = ublas::norm_2_square(this->dx_);
                 const T b = ublas::inner_prod(this->dx_, cauchy_);
                 const T c = (trust_radius_ - cauchy_norm) * (trust_radius_ + cauchy_norm);
-                const T t = c / (std::sqrt(b * b + a * c) + b);
+                const T t = c / (sqrt(b * b + a * c) + b);
                 this->dx_ = cauchy_ + t * this->dx_;
                 dx_norm = ublas::norm_2(this->dx_);
             }
@@ -112,7 +114,7 @@ class DoglegSolver : public NonlinearSystemSolver<T, N, Parameter> {
         const T actual_reduction = f_norm_square_ - f_trial_norm_square;
         const T predicted_reduction = T{-2.} * ublas::inner_prod(gradient_, this->dx_) -
                                       ublas::inner_prod(ublas::trans(this->dx_), ublas::prod(B_, this->dx_));
-        const T rho = (std::isfinite(actual_reduction) && std::isfinite(predicted_reduction) && predicted_reduction > T{0.})
+        const T rho = (isfinite(actual_reduction) && isfinite(predicted_reduction) && predicted_reduction > T{0.})
                           ? actual_reduction / predicted_reduction
                           : T{0.};
         if (trustRegionStep(rho, dx_norm, trust_radius_)) {

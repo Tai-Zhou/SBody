@@ -20,6 +20,8 @@
 #include "file/csv.hpp"
 #include "file/numpy.hpp"
 
+using namespace std;
+
 namespace sbody {
 
 FileFormat getFileFormat(const std::string &name) {

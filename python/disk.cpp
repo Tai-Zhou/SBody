@@ -26,20 +26,20 @@
 #include "metric/schwarzschild.hpp"
 
 namespace py = pybind11;
+namespace ublas = boost::numeric::ublas;
+using namespace std;
 
 namespace {
-
-using State = boost::numeric::ublas::bounded_vector<double, 8>;
 
 constexpr std::size_t MAX_INTEGRATION_STEPS = 200'000;
 constexpr std::size_t CROSSING_BISECTION_STEPS = 80;
 
-double equatorialCoordinate(const State &state) { return state[1] * sbody::cosTheta(state[2]); }
+double equatorialCoordinate(const ublas::bounded_vector<double, 8> &state) { return state[1] * sbody::cosTheta(state[2]); }
 
 template <typename Stepper>
 bool findEquatorialCrossing(Stepper &stepper, double lower_time, double lower_coordinate, double upper_time,
-                            const boost::numeric::ublas::bounded_vector<double, 8> &upper_state, double &crossing_time,
-                            boost::numeric::ublas::bounded_vector<double, 8> &crossing_state) {
+                            const ublas::bounded_vector<double, 8> &upper_state, double &crossing_time,
+                            ublas::bounded_vector<double, 8> &crossing_state) {
     if (lower_coordinate == 0.0) {
         crossing_time = lower_time;
         stepper.calc_state(crossing_time, crossing_state);
@@ -110,7 +110,8 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
     std::fill_n(travel_times.mutable_data(), crossing_count, 0.0F);
 
     sbody::Schwarzschild<double> metric;
-    std::function<void(const State &, State &, double)> integration_system;
+    std::function<void(const ublas::bounded_vector<double, 8> &, ublas::bounded_vector<double, 8> &, double)>
+        integration_system;
     if (int status = metric.getIntegrationSystem(integration_system, sbody::TimeSystem::T, sbody::DynamicalSystem::HAMILTONIAN);
         status != sbody::StatusCode::SUCCESS)
         throw std::runtime_error("failed to obtain the Schwarzschild Hamiltonian system");
@@ -129,7 +130,7 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
         const double alpha = (2.0 * (column + 0.5) / width - 1.0) * half_width;
         const double beta = (1.0 - 2.0 * (row + 0.5) / height) * half_height;
 
-        State photon;
+        ublas::bounded_vector<double, 8> photon;
         double photon_time = 0.0;
         if (metric.initializePhoton(photon, photon_time, alpha, beta, observer_radius, observer_radius_squared, observer_theta,
                                     sin_theta) != sbody::StatusCode::SUCCESS) {
@@ -141,12 +142,13 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
             continue;
         }
 
-        auto stepper = boost::numeric::odeint::make_dense_output(absolute_accuracy, relative_accuracy,
-                                                                 boost::numeric::odeint::runge_kutta_dopri5<State>());
+        auto stepper = boost::numeric::odeint::make_dense_output(
+            absolute_accuracy, relative_accuracy,
+            boost::numeric::odeint::runge_kutta_dopri5<ublas::bounded_vector<double, 8>>());
         const double initial_time = photon_time;
         stepper.initialize(photon, initial_time, -0.1 * observer_radius);
 
-        State previous_state = photon;
+        ublas::bounded_vector<double, 8> previous_state = photon;
         double previous_time = initial_time;
         double previous_coordinate = equatorialCoordinate(previous_state);
         std::uint8_t image_count = 0;
@@ -161,7 +163,7 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
                 break;
             }
 
-            const State &current_state = stepper.current_state();
+            const ublas::bounded_vector<double, 8> &current_state = stepper.current_state();
             const double current_time = stepper.current_time();
             const double current_radius = current_state[1];
             if (!std::isfinite(current_time) || !std::isfinite(current_radius)) {
@@ -177,7 +179,7 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
             const double current_coordinate = equatorialCoordinate(current_state);
             if (previous_coordinate == 0.0 || previous_coordinate * current_coordinate < 0.0) {
                 double crossing_time = 0.0;
-                State crossing_state;
+                ublas::bounded_vector<double, 8> crossing_state;
                 if (!findEquatorialCrossing(stepper, previous_time, previous_coordinate, current_time, current_state,
                                             crossing_time, crossing_state)) {
                     pixel_termination_code = 4;
@@ -186,9 +188,9 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
 
                 const double radius = crossing_state[1];
                 if (radius >= inner_radius && radius <= outer_radius) {
-                    State photon_on_disk = crossing_state;
+                    ublas::bounded_vector<double, 8> photon_on_disk = crossing_state;
                     if (metric.hamiltonianToLagrangian(photon_on_disk) == sbody::StatusCode::SUCCESS) {
-                        State disk_material;
+                        ublas::bounded_vector<double, 8> disk_material;
                         disk_material[0] = 0.0;
                         disk_material[1] = radius;
                         disk_material[2] = boost::math::constants::half_pi<double>();

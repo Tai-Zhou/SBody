@@ -105,11 +105,11 @@ boost::numeric::ublas::bounded_vector<double, 8> makePosition(double radius, dou
 class KerrProbe : public Kerr<double> {
   public:
     explicit KerrProbe(double spin) : Kerr<double>(spin) {}
-    double uPlus1() const { return u_plus_1; }
-    double uPlus() const { return u_plus; }
-    double uMinus1() const { return u_minus_1; }
-    double uMinus() const { return u_minus; }
-    double uR() const { return u_r; }
+    double uPlus1() const { return u_plus_1_; }
+    double uPlus() const { return u_plus_; }
+    double uMinus1() const { return u_minus_1_; }
+    double uMinus() const { return u_minus_; }
+    double uR() const { return u_r_; }
 };
 
 } // namespace
@@ -204,18 +204,14 @@ BOOST_AUTO_TEST_CASE(TestCarterConstantToAlphaBetaDomain) {
     const Schwarzschild<double> schwarzschild;
     const Kerr<double> kerr(0.5);
     double alpha = 0., beta = 0.;
-    BOOST_CHECK_EQUAL(schwarzschild.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 0., alpha, beta),
-                      StatusCode::FAILURE);
+    BOOST_CHECK_EQUAL(schwarzschild.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 0., alpha, beta), StatusCode::FAILURE);
     BOOST_CHECK_EQUAL(kerr.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 0., alpha, beta), StatusCode::FAILURE);
     BOOST_CHECK_EQUAL(schwarzschild.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 1., alpha, beta),
                       StatusCode::DOMAIN_ERROR);
-    BOOST_CHECK_EQUAL(kerr.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 1., alpha, beta),
-                      StatusCode::DOMAIN_ERROR);
-    BOOST_CHECK_EQUAL(schwarzschild.angularMomentumCarterConstantToAlphaBeta(0., 0., 0., 1., alpha, beta),
-                      StatusCode::SUCCESS);
+    BOOST_CHECK_EQUAL(kerr.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 1., alpha, beta), StatusCode::DOMAIN_ERROR);
+    BOOST_CHECK_EQUAL(schwarzschild.angularMomentumCarterConstantToAlphaBeta(0., 0., 0., 1., alpha, beta), StatusCode::SUCCESS);
     BOOST_CHECK_SMALL(beta, RELATIVE_TOLERANCE);
-    BOOST_CHECK_EQUAL(kerr.angularMomentumCarterConstantToAlphaBeta(0., 0., 0., 1., alpha, beta),
-                      StatusCode::SUCCESS);
+    BOOST_CHECK_EQUAL(kerr.angularMomentumCarterConstantToAlphaBeta(0., 0., 0., 1., alpha, beta), StatusCode::SUCCESS);
     BOOST_CHECK_SMALL(beta, RELATIVE_TOLERANCE);
 }
 
@@ -245,9 +241,7 @@ BOOST_AUTO_TEST_CASE(TestNullNormalizationRequiresPositiveFrequency) {
 BOOST_AUTO_TEST_CASE(TestKerrIsco) {
     for (const IscoReference &reference : ISCO_REFERENCE) {
         const Kerr<double> kerr(reference.spin);
-        BOOST_CHECK_CLOSE_FRACTION(kerr.innermostStableCircularOrbitRadius(true), reference.prograde,
-                                   RELATIVE_TOLERANCE);
-        BOOST_CHECK_CLOSE_FRACTION(kerr.innermostStableCircularOrbitRadius(false), reference.retrograde,
-                                   RELATIVE_TOLERANCE);
+        BOOST_CHECK_CLOSE_FRACTION(kerr.innermostStableCircularOrbitRadius(true), reference.prograde, RELATIVE_TOLERANCE);
+        BOOST_CHECK_CLOSE_FRACTION(kerr.innermostStableCircularOrbitRadius(false), reference.retrograde, RELATIVE_TOLERANCE);
     }
 }

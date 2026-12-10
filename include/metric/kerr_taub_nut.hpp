@@ -13,6 +13,7 @@
 
 #include "infra/infra_context.hpp"
 #include "metric/metric.hpp"
+#include <cmath>
 
 namespace sbody {
 template <typename T>
@@ -20,18 +21,21 @@ class KerrTaubNUT : public Metric<T> {
   protected:
     const T a_, a2_, a4_;
     const T sqrt_delta_a2_;
-    const T u_plus_1, u_plus, u_minus_1, u_minus, u_r;
+    const T u_plus_1_, u_plus_, u_minus_1_, u_minus_, u_r_;
     const T l_, l2_, l4_;
 
   public:
     KerrTaubNUT(T spin, T NUT)
-        : a_(spin), a2_(a_ * a_), a4_(a2_ * a2_), sqrt_delta_a2_(std::sqrt(1. - a2_)), u_plus_1(1. + sqrt_delta_a2_),
-          u_plus(1. / u_plus_1), u_minus_1(a2_ * u_plus), u_minus(1. / u_minus_1), u_r(-0.5 / sqrt_delta_a2_), l_(NUT),
-          l2_(l_ * l_), l4_(l2_ * l2_) {}
+        : a_(spin), a2_(a_ * a_), a4_(a2_ * a2_), sqrt_delta_a2_([this]() -> T {
+              using std::sqrt;
+              return sqrt((1. - a_) * (1. + a_));
+          }()),
+          u_plus_1_(1. + sqrt_delta_a2_), u_plus_(1. / u_plus_1_), u_minus_1_(a2_ * u_plus_), u_minus_(1. / u_minus_1_),
+          u_r_(-0.5 / sqrt_delta_a2_), l_(NUT), l2_(l_ * l_), l4_(l2_ * l2_) {}
     std::string name() const override { return "Kerr-Taub-NUT"; }
-    int angularMomentumCarterConstantToAlphaBeta([[maybe_unused]] T l, [[maybe_unused]] T q2,
-                                                 [[maybe_unused]] T cos_theta, [[maybe_unused]] T sin_theta,
-                                                 [[maybe_unused]] T &alpha, [[maybe_unused]] T &abs_beta) const override {
+    int angularMomentumCarterConstantToAlphaBeta([[maybe_unused]] T l, [[maybe_unused]] T q2, [[maybe_unused]] T cos_theta,
+                                                 [[maybe_unused]] T sin_theta, [[maybe_unused]] T &alpha,
+                                                 [[maybe_unused]] T &abs_beta) const override {
         return StatusCode::NOT_IMPLEMENTED;
     }
     int metricTensor(const boost::numeric::ublas::bounded_vector<T, 8> &position,
@@ -40,8 +44,9 @@ class KerrTaubNUT : public Metric<T> {
     }
     T dotProduct3D(const boost::numeric::ublas::bounded_vector<T, 8> &position, T x1, T x2, T x3, T y1, T y2,
                    T y3) const override {
-        const T r = position[1], sin_theta = std::sin(position[2]), cos_theta = std::cos(position[2]);
-        const T r2 = power2(r), sin2_theta = power2(sin_theta);
+        using std::sin;
+        const T r = position[1], cos_theta = cosTheta(position[2]);
+        const T r2 = power2(r), sin2_theta = power2(sin(position[2]));
         const T Delta = r2 - 2. * r - l2_ + a2_, rho2 = r2 + power2(l_ + a_ * cos_theta),
                 chi = a_ * sin2_theta - 2. * l_ * cos_theta;
         const T rho_2 = 1. / rho2;
@@ -50,8 +55,9 @@ class KerrTaubNUT : public Metric<T> {
     }
     T dotProduct4D(const boost::numeric::ublas::bounded_vector<T, 8> &position, T x0, T x1, T x2, T x3, T y0, T y1, T y2,
                    T y3) const override {
-        const T r = position[1], sin_theta = std::sin(position[2]), cos_theta = std::cos(position[2]);
-        const T r2 = power2(r), sin2_theta = power2(sin_theta);
+        using std::sin;
+        const T r = position[1], cos_theta = cosTheta(position[2]);
+        const T r2 = power2(r), sin2_theta = power2(sin(position[2]));
         const T Delta = r2 - 2. * r - l2_ + a2_, rho2 = r2 + power2(l_ + a_ * cos_theta),
                 chi = a_ * sin2_theta - 2. * l_ * cos_theta;
         const T rho_2 = 1. / rho2;
@@ -62,26 +68,29 @@ class KerrTaubNUT : public Metric<T> {
     }
     T distanceSquare(const boost::numeric::ublas::bounded_vector<T, 8> &x, const boost::numeric::ublas::bounded_vector<T, 8> &y,
                      bool include_time) const override {
-        const T r = x[1], sin_theta = std::sin(x[2]), cos_theta = std::cos(x[2]), d0 = x[0] - y[0],
-                d3 = phiDifference(x[3] - y[3]);
-        const T r2 = power2(r), sin2_theta = power2(sin_theta);
+        using std::sin;
+        const T r = x[1], cos_theta = cosTheta(x[2]), d0 = x[0] - y[0], d3 = phiDifference(x[3] - y[3]);
+        const T r2 = power2(r), sin2_theta = power2(sin(x[2]));
         const T Delta = r2 - 2. * r - l2_ + a2_, rho2 = r2 + power2(l_ + a_ * cos_theta),
                 chi = a_ * sin2_theta - 2. * l_ * cos_theta;
         const T rho_2 = 1. / rho2;
-        if (include_time)
+        if (include_time) {
             return (a2_ * sin2_theta - Delta) * rho_2 * power2(d0) -
                    4. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) * rho_2 * d0 * d3 +
                    (rho2 / Delta) * power2(x[1] - y[1]) + rho2 * power2(x[2] - y[2]) +
                    (power2(rho2 + a_ * chi) * sin2_theta - power2(chi) * Delta) * rho_2 * power2(d3);
+        }
         return (rho2 / Delta) * power2(x[1] - y[1]) + rho2 * power2(x[2] - y[2]) +
                (power2(rho2 + a_ * chi) * sin2_theta - power2(chi) * Delta) * rho_2 * power2(d3);
     }
     int lagrangianToHamiltonian(boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
+        using std::sin;
         const T dt_dtau = 1. / y[4], r = y[1], r2 = power2(r);
-        const T sin2_theta = power2(std::sin(y[2])), cos_theta = cosTheta(y[2]);
+        const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
         const T Delta = r2 - 2. * r - l2_ + a2_, rho2 = r2 + power2(l_ + a_ * cos_theta);
-        if (rho2 == 0. || Delta == 0.)
+        if (rho2 == 0. || Delta == 0.) {
             return StatusCode::DIVISION_BY_ZERO;
+        }
         const T rho_2 = 1. / rho2;
         y[4] = (y[4] * rho2 - Delta + a2_ * sin2_theta - 2. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) * y[7]) *
                rho_2 * dt_dtau; // 1 + p_t
@@ -93,11 +102,13 @@ class KerrTaubNUT : public Metric<T> {
         return StatusCode::SUCCESS;
     }
     int hamiltonianToLagrangian(boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
+        using std::sin;
         const T pt = y[4] - 1., r = y[1], r2 = power2(r);
-        const T sin2_theta = power2(std::sin(y[2])), cos_theta = cosTheta(y[2]);
+        const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
         const T Delta = r2 - 2. * r - l2_ + a2_, rho2 = r2 + power2(l_ + a_ * cos_theta);
-        if (rho2 == 0. || Delta == 0.)
+        if (rho2 == 0. || Delta == 0.) {
             return StatusCode::DIVISION_BY_ZERO;
+        }
         const T rho_2 = 1. / rho2;
         y[4] = Delta * rho2 * sin2_theta /
                ((Delta * power2(a_ * sin2_theta - 2. * l_ * cos_theta) - power2(r2 + l2_ + a2_) * sin2_theta) * pt -
@@ -109,16 +120,17 @@ class KerrTaubNUT : public Metric<T> {
         return StatusCode::SUCCESS;
     }
     int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
-                  const T r_object, const T theta_object, const T phi_object, T &alpha, T &beta,
+                  const T r_object, const T theta_object, const T phi_object,
+                  [[maybe_unused]] const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
                   boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy, T relative_accuracy,
-                  const InfraContext &infra_context,
-                  [[maybe_unused]] boost::numeric::ublas::bounded_vector<T, 8> *observer_photon = nullptr) const override {
+                  const InfraContext &infra_context) const override {
         return StatusCode::FAILURE;
     }
     T energy(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time, DynamicalSystem dynamics) const override {
+        using std::sin;
         if (dynamics == DynamicalSystem::LAGRANGIAN) {
             const T r = y[1], r2 = power2(r);
-            const T sin2_theta = power2(std::sin(y[2])), cos_theta = cosTheta(y[2]);
+            const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
             const T Delta = r2 - 2. * r - l2_ + a2_;
             if (time == TimeSystem::T)
                 return (Delta - a2_ * sin2_theta + 2. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) * y[7]) /
@@ -131,9 +143,10 @@ class KerrTaubNUT : public Metric<T> {
     }
     T angularMomentum(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time,
                       DynamicalSystem dynamics) const override {
+        using std::sin;
         if (dynamics == DynamicalSystem::LAGRANGIAN) {
             const T r = y[1], r2 = power2(r);
-            const T sin2_theta = power2(std::sin(y[2])), cos_theta = cosTheta(y[2]);
+            const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
             const T Delta = r2 - 2. * r - l2_ + a2_;
             if (time == TimeSystem::T)
                 return (-2. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) +
@@ -151,23 +164,26 @@ class KerrTaubNUT : public Metric<T> {
         return std::numeric_limits<T>::quiet_NaN();
     }
     int normalizeTimelikeGeodesic(boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
+        using std::isfinite, std::sin, std::sqrt;
         const T r = y[1], r2 = power2(r);
-        const T sin2_theta = power2(std::sin(y[2])), cos_theta = cosTheta(y[2]);
+        const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
         const T Delta = r2 - 2. * r - l2_ + a2_;
         const T rho2 = r2 + power2(l_ + a_ * cos_theta);
         // y[7] += 2. * a_ * r / (power2(a2_ + r2) - a2_ * Delta * sin2_theta);
-        y[4] = std::sqrt(
+        y[4] = sqrt(
             ((Delta - a2_ * sin2_theta) + 4. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) * y[7] -
              (power2(r2 + l2_ + a2_) * sin2_theta - power2(a_ * sin2_theta - 2. * l_ * cos_theta) * Delta) * power2(y[7])) /
                 rho2 -
             rho2 * (power2(y[5]) / Delta + power2(y[6])));
-        return std::isnan(y[4]) ? StatusCode::DOMAIN_ERROR : StatusCode::SUCCESS;
+        return isfinite(y[4]) ? StatusCode::SUCCESS : StatusCode::DOMAIN_ERROR;
     }
     int normalizeNullGeodesic(boost::numeric::ublas::bounded_vector<T, 8> &y, T frequency = 1.) const override {
-        if (frequency <= 0.)
+        using std::isfinite, std::sin, std::sqrt;
+        if (frequency <= 0.) {
             return StatusCode::DOMAIN_ERROR;
+        }
         const T r = y[1], r2 = power2(r);
-        const T sin2_theta = power2(std::sin(y[2])), cos_theta = cosTheta(y[2]);
+        const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
         const T Delta = r2 - 2. * r - l2_ + a2_;
         const T l_a_cos_theta = l_ + a_ * cos_theta;
         const T rho2 = r2 + power2(l_a_cos_theta), rho_2 = 1. / rho2;
@@ -176,9 +192,10 @@ class KerrTaubNUT : public Metric<T> {
                     rho_2 * (power2(rho2_a_chi) * sin2_theta - power2(chi) * Delta) * power2(y[7]);
         const T b = -4. * rho_2 * ((r + l2_) * chi + l_ * cos_theta * rho2_a_chi) * y[7];
         const T c = -rho_2 * (Delta - a2_ * sin2_theta);
-        const T coefficient = 0.5 / a * (-b + std::sqrt(b * b - 4. * a * c));
-        if (std::isnan(coefficient))
+        const T coefficient = 0.5 / a * (-b + sqrt(b * b - 4. * a * c));
+        if (!isfinite(coefficient)) {
             return StatusCode::DOMAIN_ERROR;
+        }
         y[4] = frequency;
         y[5] *= coefficient;
         y[6] *= coefficient;
@@ -189,8 +206,10 @@ class KerrTaubNUT : public Metric<T> {
                                                 boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
-        if (motion != MotionMode::GEODESIC)
+        using std::sin;
+        if (motion != MotionMode::GEODESIC) {
             throw std::logic_error("KerrNewman::getIntegrationSystem() invaild");
+        }
         if (time == TimeSystem::T) {
             if (dynamics == DynamicalSystem::LAGRANGIAN) {
                 if (motion == MotionMode::GEODESIC) {
@@ -248,7 +267,7 @@ class KerrTaubNUT : public Metric<T> {
                         dydt[2] = 0.;                                                                   // d\theta/dt = 0.
                         dydt[3] = y[7];                                                                 // d\phi/dt
                         const T r = y[1], r2 = power2(r);
-                        const T sin2_theta = power2(std::sin(y[2])), cos_theta = cosTheta(y[2]);
+                        const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
                         const T Delta = r2 - 2. * r - l2 + a2, Delta_1 = 1. / Delta;
                         const T l_a_cos_theta2 = power2(l + a * cos_theta);
                         const T rho2 = r2 + l_a_cos_theta2, rho_2 = 1. / rho2;

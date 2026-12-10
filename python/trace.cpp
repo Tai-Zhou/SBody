@@ -16,7 +16,6 @@
 
 #include "infra/infra_context.hpp"
 #include "infra/status.hpp"
-#include "math/precision.hpp"
 #include "metric/metrics.hpp"
 #include "view/view.hpp"
 
@@ -24,22 +23,26 @@ namespace py = pybind11;
 namespace ublas = boost::numeric::ublas;
 using namespace sbody;
 
-constexpr real_t TRACE_ABS_ACC = 1e-12;
-constexpr real_t TRACE_REL_ACC = 1e-12;
+constexpr double TRACE_ABS_ACC = 1e-12;
+constexpr double TRACE_REL_ACC = 1e-12;
 constexpr int TIME_OUT_SECONDS = 5;
 constexpr LogLevel TRACE_LOG_LEVEL = LogLevel::ERROR;
 constexpr FILE *TRACE_STD_OUT = nullptr;
 constexpr FILE *TRACE_STD_ERR = nullptr;
 
-py::array_t<double> fastTrace(const real_t r_observer, const real_t theta_observer, const real_t sin_theta_observer,
-                              const real_t cos_theta_observer, const real_t r_target, const real_t theta_target,
-                              const real_t phi_target) {
+py::array_t<double> fastTrace(const double r_observer, const double theta_observer, const double sin_theta_observer,
+                              const double cos_theta_observer, const double r_target, const double theta_target,
+                              const double phi_target) {
     InfraContext infra_context(TRACE_LOG_LEVEL, TRACE_STD_OUT, TRACE_STD_ERR);
-    ublas::bounded_vector<real_t, 8> photon;
-    real_t alpha = 0., beta = 0., photon_time;
-    if (int status = Schwarzschild<real_t>().fastTrace(r_observer, theta_observer, sin_theta_observer, cos_theta_observer,
-                                                       r_target, theta_target, phi_target, alpha, beta, photon, photon_time,
-                                                       TRACE_ABS_ACC, TRACE_REL_ACC, infra_context);
+    ublas::bounded_vector<double, 8> target, photon;
+    target.clear();
+    target[1] = r_target;
+    target[2] = theta_target;
+    target[3] = phi_target;
+    double alpha = 0., beta = 0., photon_time;
+    if (int status = Schwarzschild<double>().fastTrace(r_observer, theta_observer, sin_theta_observer, cos_theta_observer,
+                                                       r_target, theta_target, phi_target, target, alpha, beta, photon,
+                                                       photon_time, TRACE_ABS_ACC, TRACE_REL_ACC, infra_context);
         status != StatusCode::SUCCESS)
         return py::array_t<double>();
     std::vector<double> result(11);
@@ -53,19 +56,19 @@ py::array_t<double> fastTrace(const real_t r_observer, const real_t theta_observ
 }
 
 std::tuple<py::array_t<double>, py::array_t<double>, int>
-tracePhotonPath(const real_t r_observer, const real_t theta_observer, const real_t iota,
-                const py::array_t<double, py::array::c_style> target_photon, const real_t propagation_time,
-                const real_t absolute_accuracy, const real_t relative_accuracy) {
+tracePhotonPath(const double r_observer, const double theta_observer, const double iota,
+                const py::array_t<double, py::array::c_style> target_photon, const double propagation_time,
+                const double absolute_accuracy, const double relative_accuracy) {
     if (target_photon.ndim() != 1 || target_photon.size() != 8)
         return {py::array_t<double>(), py::array_t<double>(), StatusCode::INVALID_ARGUMENT};
 
-    ublas::bounded_vector<real_t, 8> photon;
+    ublas::bounded_vector<double, 8> photon;
     for (std::size_t index = 0; index < 8; ++index)
         photon[index] = target_photon.at(index);
 
-    Schwarzschild<real_t> metric;
-    View<real_t> view(metric, r_observer, theta_observer, iota);
-    std::vector<PhotonPathPoint<real_t>> points;
+    Schwarzschild<double> metric;
+    View<double> view(metric, r_observer, theta_observer, iota);
+    std::vector<PhotonPathPoint<double>> points;
     if (int status = view.photonPath(photon, propagation_time, absolute_accuracy, relative_accuracy, points);
         status != StatusCode::SUCCESS)
         return {py::array_t<double>(), py::array_t<double>(), status};
@@ -93,13 +96,13 @@ std::tuple<double, int> photonEnergy(const py::array_t<double, py::array::c_styl
         photon_position.size() != 8)
         return {std::numeric_limits<double>::quiet_NaN(), StatusCode::INVALID_ARGUMENT};
 
-    ublas::bounded_vector<real_t, 8> object;
-    ublas::bounded_vector<real_t, 8> photon;
+    ublas::bounded_vector<double, 8> object;
+    ublas::bounded_vector<double, 8> photon;
     for (std::size_t index = 0; index < 8; ++index) {
         object[index] = object_position.at(index);
         photon[index] = photon_position.at(index);
     }
-    const double energy = Schwarzschild<real_t>().photonEnergy(object, photon, TimeSystem::T, TimeSystem::T);
+    const double energy = Schwarzschild<double>().photonEnergy(object, photon, TimeSystem::T, TimeSystem::T);
     return {energy, std::isfinite(energy) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR};
 }
 

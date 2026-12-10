@@ -24,16 +24,26 @@ namespace sbody {
 enum class Axis { X, Y, Z };
 
 // [UNT-02] formulas/unt/unt.py
-/// Degree, in unit of rad
-constexpr real_t DEG_IN_RAD = 1.745329251994329576923690768488612713442871888541728e-2l;
 /// Minute of arc, in unit of rad
-constexpr real_t MIN_IN_RAD = 2.908882086657215961539484614147687855738119814236213e-4l;
+template <typename T>
+constexpr T min_in_rad() {
+    return boost::math::constants::degree<T>() / 60;
+}
 /// Second of arc, in unit of rad
-constexpr real_t SEC_IN_RAD = 4.8481368110953599358991410235794797595635330237270218e-6l;
+template <typename T>
+constexpr T sec_in_rad() {
+    return boost::math::constants::degree<T>() / 3600;
+}
 /// Millisecond of arc, in unit of rad
-constexpr real_t MAS_IN_RAD = 4.8481368110953599358991410235794797595635330237270218e-9l;
+template <typename T>
+constexpr T mas_in_rad() {
+    return boost::math::constants::degree<T>() / 3600'000;
+}
 /// Microsecond of arc, in unit of rad
-constexpr real_t UAS_IN_RAD = 4.8481368110953599358991410235794797595635330237270218e-12l;
+template <typename T>
+constexpr T uas_in_rad() {
+    return boost::math::constants::degree<T>() / 3600'000'000;
+}
 
 /**
  * @brief
@@ -44,7 +54,8 @@ constexpr real_t UAS_IN_RAD = 4.848136811095359935899141023579479759563533023727
  */
 template <typename T>
 T sinTheta(T theta) {
-    return std::abs(std::sin(theta));
+    using std::abs, std::sin;
+    return abs(sin(theta));
 }
 
 /**
@@ -56,11 +67,17 @@ T sinTheta(T theta) {
  */
 template <typename T>
 T cosTheta(T theta) {
-    if (theta > boost::math::constants::half_pi<T>())
-        return std::cos(theta);
-    if (theta < 0.)
-        return -std::cos(theta);
-    return std::cos(theta);
+    using std::cos;
+    if (theta < 0.) {
+        return -cos(theta);
+    }
+    return cos(theta);
+}
+
+/// Tests for either exact pole in the standard or folded polar angle convention.
+template <typename T>
+constexpr bool isPole(T theta) {
+    return theta == T{0.} || theta == boost::math::constants::pi<T>();
 }
 
 /**
@@ -91,10 +108,11 @@ T dotCross(const boost::numeric::ublas::bounded_vector<T, 3> &x, const boost::nu
 template <typename T>
 T triangleArea(const boost::numeric::ublas::bounded_vector<T, 3> &x, const boost::numeric::ublas::bounded_vector<T, 3> &y,
                const boost::numeric::ublas::bounded_vector<T, 3> &z) {
-    const T a = std::sqrt(power2(y[0] - x[0]) + power2(y[1] - x[1]) + power2(y[2] - x[2])),
-            b = std::sqrt(power2(z[0] - y[0]) + power2(z[1] - y[1]) + power2(z[2] - y[2])),
-            c = std::sqrt(power2(x[0] - z[0]) + power2(x[1] - z[1]) + power2(x[2] - z[2])), s = 0.5 * (a + b + c);
-    return std::sqrt(s * (s - a) * (s - b) * (s - c));
+    using std::sqrt;
+    const T a = sqrt(power2(y[0] - x[0]) + power2(y[1] - x[1]) + power2(y[2] - x[2])),
+            b = sqrt(power2(z[0] - y[0]) + power2(z[1] - y[1]) + power2(z[2] - y[2])),
+            c = sqrt(power2(x[0] - z[0]) + power2(x[1] - z[1]) + power2(x[2] - z[2])), s = 0.5 * (a + b + c);
+    return sqrt(s * (s - a) * (s - b) * (s - c));
 }
 
 // /**
@@ -168,7 +186,8 @@ bool pointInTriangle(const boost::numeric::ublas::bounded_vector<T, 2> &a, const
 // [MET-10] formulas/met/metric.py
 template <typename T>
 void rotateAroundAxis(boost::numeric::ublas::bounded_vector<T, 8> &x, bool rotate_velocity, Axis axis, T angle) {
-    const T sin_angle = std::sin(angle), cos_angle = std::cos(angle);
+    using std::cos, std::sin;
+    const T sin_angle = sin(angle), cos_angle = cos(angle);
     const std::size_t offset = rotate_velocity ? 5 : 1;
     switch (axis) {
     case Axis::X:
@@ -200,13 +219,15 @@ void rotateAroundAxis(boost::numeric::ublas::bounded_vector<T, 8> &x, bool rotat
 template <typename T>
 void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 4> &cartesian,
                           boost::numeric::ublas::bounded_vector<T, 4> &spherical) {
-    if (spherical(1) = std::hypot(cartesian(1), cartesian(2), cartesian(3)); spherical(1) == 0.)
+    using std::atan2, std::hypot;
+    const T r_xy = hypot(cartesian(1), cartesian(2));
+    if (spherical(1) = hypot(r_xy, cartesian(3)); spherical(1) == 0.) {
         throw std::domain_error(
             std::format("{}#{} {}: Cartesian coordinates (0, 0, 0) is not allowed.", __FILE__, __LINE__, __func__));
+    }
     spherical(0) = cartesian(0);
-    const T r_xy = std::hypot(cartesian(1), cartesian(2));
-    spherical(2) = std::atan2(r_xy, cartesian(3));
-    spherical(3) = std::atan2(cartesian(2), cartesian(1));
+    spherical(2) = atan2(r_xy, cartesian(3));
+    spherical(3) = atan2(cartesian(2), cartesian(1));
 }
 
 /**
@@ -220,21 +241,23 @@ void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 4> &car
 template <typename T>
 void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 8> &cartesian,
                           boost::numeric::ublas::bounded_vector<T, 8> &spherical) {
-    if (spherical[1] = std::hypot(cartesian(1), cartesian(2), cartesian(3)); spherical[1] == 0.)
+    using std::atan2, std::copysign, std::hypot;
+    const T r_xy = hypot(cartesian(1), cartesian(2));
+    if (spherical[1] = hypot(r_xy, cartesian(3)); spherical[1] == 0.) {
         throw std::domain_error(
             std::format("{}#{} {}: Cartesian coordinates (0, 0, 0) is not allowed.", __FILE__, __LINE__, __func__));
+    }
     const T r_1 = 1. / spherical[1];
-    const T r_xy = std::hypot(cartesian(1), cartesian(2));
     spherical[0] = cartesian[0];
-    spherical[2] = std::atan2(r_xy, cartesian[3]);
+    spherical[2] = atan2(r_xy, cartesian[3]);
     spherical[4] = cartesian[4];
     spherical[5] = std::inner_product(cartesian.begin() + 1, cartesian.begin() + 4, cartesian.begin() + 5, T{0.}) * r_1;
     if (r_xy == 0.) {
-        spherical[3] = std::atan2(cartesian[6], cartesian[5]);
-        spherical[6] = std::copysign(r_1, cartesian[3]) * std::hypot(cartesian(5), cartesian(6));
+        spherical[3] = atan2(cartesian[6], cartesian[5]);
+        spherical[6] = copysign(r_1, cartesian[3]) * hypot(cartesian(5), cartesian(6));
         spherical[7] = 0.;
     } else {
-        spherical[3] = std::atan2(cartesian[2], cartesian[1]);
+        spherical[3] = atan2(cartesian[2], cartesian[1]);
         spherical[6] = (-cartesian[7] + cartesian[3] * r_1 * spherical[5]) / r_xy;
         spherical[7] = (cartesian[6] * cartesian[1] - cartesian[5] * cartesian[2]) / power2(r_xy);
     }
@@ -265,10 +288,11 @@ void cartesianToSpherical(boost::numeric::ublas::bounded_vector<T, N> &x) {
 template <typename T>
 void sphericalToCartesian(const boost::numeric::ublas::bounded_vector<T, 4> &spherical,
                           boost::numeric::ublas::bounded_vector<T, 4> &cartesian) {
+    using std::cos, std::sin;
     const T sin_theta = sinTheta(spherical[2]), cos_theta = cosTheta(spherical[2]);
     cartesian[0] = spherical[0];
-    cartesian[1] = spherical[1] * sin_theta * std::cos(spherical[3]);
-    cartesian[2] = spherical[1] * sin_theta * std::sin(spherical[3]);
+    cartesian[1] = spherical[1] * sin_theta * cos(spherical[3]);
+    cartesian[2] = spherical[1] * sin_theta * sin(spherical[3]);
     cartesian[3] = spherical[1] * cos_theta;
 }
 
@@ -276,8 +300,9 @@ void sphericalToCartesian(const boost::numeric::ublas::bounded_vector<T, 4> &sph
 template <typename T>
 void sphericalToCartesian(const boost::numeric::ublas::bounded_vector<T, 8> &spherical,
                           boost::numeric::ublas::bounded_vector<T, 8> &cartesian) {
-    const T sin_theta = sinTheta(spherical[2]), cos_theta = cosTheta(spherical[2]), sin_phi = std::sin(spherical[3]),
-            cos_phi = std::cos(spherical[3]);
+    using std::cos, std::sin;
+    const T sin_theta = sinTheta(spherical[2]), cos_theta = cosTheta(spherical[2]), sin_phi = sin(spherical[3]),
+            cos_phi = cos(spherical[3]);
     cartesian[0] = spherical[0];
     cartesian[1] = spherical[1] * sin_theta * cos_phi;
     cartesian[2] = spherical[1] * sin_theta * sin_phi;
@@ -306,24 +331,25 @@ void sphericalToCartesian(boost::numeric::ublas::bounded_vector<T, N> &x) {
 // [MET-11] formulas/met/metric.py
 template <typename T>
 T sphericalAngle(T sin_theta_x, T cos_theta_x, T sin_theta_y, T cos_theta_y, T delta_phi_xy) {
-    const T sin_delta_phi = std::sin(delta_phi_xy);
-    const T cos_delta_phi = std::cos(delta_phi_xy);
-    return std::atan2(
-        std::hypot(sin_theta_x * cos_theta_y * cos_delta_phi - cos_theta_x * sin_theta_y, sin_theta_x * sin_delta_phi),
-        sin_theta_x * sin_theta_y * cos_delta_phi + cos_theta_x * cos_theta_y);
+    using std::atan2, std::cos, std::hypot, std::sin;
+    const T sin_delta_phi = sin(delta_phi_xy);
+    const T cos_delta_phi = cos(delta_phi_xy);
+    return atan2(hypot(sin_theta_x * cos_theta_y * cos_delta_phi - cos_theta_x * sin_theta_y, sin_theta_x * sin_delta_phi),
+                 sin_theta_x * sin_theta_y * cos_delta_phi + cos_theta_x * cos_theta_y);
 }
 
 // [MET-11] formulas/met/metric.py
 template <typename T>
 void rotationAngleOfPerpendicularCoordiante(T sin_theta_observer, T cos_theta_observer, T sin_theta0, T cos_theta0, T sin_phi0,
                                             T cos_phi0, T &iota, T &sin_iota, T &cos_iota, T &phi1) {
+    using std::atan2, std::hypot;
     const T x = sin_theta0 * cos_phi0;
     const T y = sin_theta0 * sin_phi0;
     // const T z = cos_theta0;
     const T x1 = sin_theta_observer * x + cos_theta_observer * cos_theta0;
     // const T y1 = y;
     const T z1 = -cos_theta_observer * x + sin_theta_observer * cos_theta0;
-    const T yz1 = std::hypot(y, z1); // yz1 >= 0.0
+    const T yz1 = hypot(y, z1); // yz1 >= 0.0
     if (yz1 <= 64. * boost::math::tools::epsilon<T>()) {
         phi1 = x1 >= 0. ? 0. : boost::math::constants::pi<T>();
         iota = 0.0;
@@ -333,23 +359,24 @@ void rotationAngleOfPerpendicularCoordiante(T sin_theta_observer, T cos_theta_ob
     }
     sin_iota = z1 / yz1;
     cos_iota = y / yz1;
-    iota = std::atan2(sin_iota, cos_iota);
-    phi1 = std::atan2(yz1, x1); // 0.0 <= phi1 <= pi
+    iota = atan2(sin_iota, cos_iota);
+    phi1 = atan2(yz1, x1); // 0.0 <= phi1 <= pi
 }
 
 // [MET-11] formulas/met/metric.py
 template <typename T>
 void rotateSphericalAxis(T sin_theta_observer, T cos_theta_observer, T sin_theta0, T cos_theta0, T sin_phi0, T cos_phi0,
                          T &theta1, T &sin_theta1, T &cos_theta1, T &phi1, T &sin_phi1, T &cos_phi1) {
+    using std::atan2, std::hypot;
     const T x = sin_theta0 * cos_phi0;
     const T y = sin_theta0 * sin_phi0;
     const T x1 = x * cos_theta_observer - cos_theta0 * sin_theta_observer;
-    sin_theta1 = std::hypot(x1, y);
+    sin_theta1 = hypot(x1, y);
     cos_theta1 = x * sin_theta_observer + cos_theta0 * cos_theta_observer;
-    theta1 = std::atan2(sin_theta1, cos_theta1);
+    theta1 = atan2(sin_theta1, cos_theta1);
     sin_phi1 = y / sin_theta1;
     cos_phi1 = x1 / sin_theta1;
-    phi1 = std::atan2(y, x1);
+    phi1 = atan2(y, x1);
 }
 
 // [MET-11] formulas/met/metric.py
@@ -357,30 +384,33 @@ template <typename T>
 void rotateSphericalAxisWithIota(T sin_theta_observer, T cos_theta_observer, T sin_iota, T cos_iota, T sin_theta0, T cos_theta0,
                                  T sin_phi0, T cos_phi0, T &theta1, T &sin_theta1, T &cos_theta1, T &phi1, T &sin_phi1,
                                  T &cos_phi1) {
+    using std::atan2, std::cos, std::hypot, std::sin;
     const T x = sin_theta0 * cos_phi0;
     const T y = sin_theta0 * sin_phi0;
     // const T z = cos_theta0;
     const T x1 = x * sin_theta_observer + cos_theta0 * cos_theta_observer;
     const T z1 = cos_theta0 * sin_theta_observer - x * cos_theta_observer;
     const T y2 = y * cos_iota + z1 * sin_iota;
-    sin_theta1 = std::hypot(x1, y2);
+    sin_theta1 = hypot(x1, y2);
     cos_theta1 = z1 * cos_iota - y * sin_iota;
-    theta1 = std::atan2(sin_theta1, cos_theta1);
-    phi1 = std::atan2(y2, x1);
-    if (phi1 < 0.0)
+    theta1 = atan2(sin_theta1, cos_theta1);
+    phi1 = atan2(y2, x1);
+    if (phi1 < 0.0) {
         phi1 += boost::math::constants::two_pi<T>();
-    sin_phi1 = std::sin(phi1);
-    cos_phi1 = std::cos(phi1);
+    }
+    sin_phi1 = sin(phi1);
+    cos_phi1 = cos(phi1);
 }
 
 // [MET-11] formulas/met/metric.py
 template <typename T>
 void rotateSphericalAxisToLineOfSight(T sin_theta_observer, T cos_theta_observer,
                                       const boost::numeric::ublas::bounded_vector<T, 2> &source,
-                                      const boost::numeric::ublas::bounded_vector<T, 2> &target, bool parallel) {
+                                      boost::numeric::ublas::bounded_vector<T, 2> &target, bool parallel) {
+    using std::atan2, std::cos, std::hypot, std::sin;
     T sin_theta_obj = sinTheta(source[0]);
-    T x = sin_theta_obj * std::cos(source[1]);
-    T y = sin_theta_obj * std::sin(source[1]);
+    T x = sin_theta_obj * cos(source[1]);
+    T y = sin_theta_obj * sin(source[1]);
     T z = cosTheta(source[0]);
     T x_target, z_target;
     if (parallel) {
@@ -390,8 +420,8 @@ void rotateSphericalAxisToLineOfSight(T sin_theta_observer, T cos_theta_observer
         x_target = sin_theta_observer * x + cos_theta_observer * z;
         z_target = -cos_theta_observer * x + sin_theta_observer * z;
     }
-    target[0] = std::atan2(std::hypot(x_target, y), z_target);
-    target[1] = std::atan2(y, x_target);
+    target[0] = atan2(hypot(x_target, y), z_target);
+    target[1] = atan2(y, x_target);
 }
 
 /**
@@ -408,10 +438,11 @@ void mapTheta(boost::numeric::ublas::bounded_vector<T, 8> &y, T &last_theta) {
         y[2] = -y[2];
         y[3] += boost::math::constants::pi<T>();
         y[6] = -y[6];
-    } else if (y[2] <= -boost::math::constants::half_pi<T>())
+    } else if (y[2] <= -boost::math::constants::half_pi<T>()) {
         y[2] += boost::math::constants::pi<T>();
-    else if (y[2] > boost::math::constants::half_pi<T>())
+    } else if (y[2] > boost::math::constants::half_pi<T>()) {
         y[2] -= boost::math::constants::pi<T>();
+    }
     last_theta = y[2];
 }
 
@@ -448,6 +479,7 @@ void denseStepperMapTheta(Stepper &stepper, T &last_theta) {
 // [MET-12] formulas/met/metric.py
 template <typename T>
 T modBy2Pi(T phi) {
+    using std::floor;
     return phi - floor(phi / boost::math::constants::two_pi<T>()) * boost::math::constants::two_pi<T>();
 }
 
@@ -460,6 +492,7 @@ T modBy2Pi(T phi) {
 // [MET-12] formulas/met/metric.py
 template <typename T>
 T phiDifference(T phi) {
+    using std::floor;
     return phi - floor(phi / boost::math::constants::two_pi<T>() + 0.5) * boost::math::constants::two_pi<T>();
 }
 } // namespace sbody

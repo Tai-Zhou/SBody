@@ -75,6 +75,23 @@ BOOST_AUTO_TEST_CASE(TestCosTheta) {
     BOOST_CHECK_CLOSE_FRACTION(cosTheta(-M_PI / 4.), -M_SQRT1_2, RELATIVE_TOLERANCE);
 }
 
+BOOST_AUTO_TEST_CASE(TestIsPole) {
+    constexpr double PI = boost::math::constants::pi<double>();
+    BOOST_CHECK(isPole(0.));
+    BOOST_CHECK(isPole(-0.));
+    BOOST_CHECK(isPole(PI));
+    BOOST_CHECK(!isPole(std::nextafter(0., 1.)));
+    BOOST_CHECK(!isPole(std::nextafter(PI, 0.)));
+    BOOST_CHECK(!isPole(std::nextafter(0., -1.)));
+
+    boost::numeric::ublas::bounded_vector<double, 8> state;
+    state.clear();
+    state[2] = PI;
+    double previous_theta = 0.75 * PI;
+    mapTheta(state, previous_theta);
+    BOOST_CHECK(isPole(state[2]));
+}
+
 BOOST_AUTO_TEST_CASE(TestDotCross) {
     namespace ublas = boost::numeric::ublas;
     ublas::bounded_vector<double, 3> x, y, z;

@@ -72,7 +72,8 @@ int coordinateOrthogonalization(const boost::numeric::ublas::bounded_vector<T, N
 
 template <typename T>
 bool trustRegionStep(T rho, T step_norm, T &trust_region_radius) {
-    if (!std::isfinite(rho)) {
+    using std::isfinite;
+    if (!isfinite(rho)) {
         trust_region_radius *= 0.25;
         return false;
     }
@@ -101,6 +102,7 @@ class NonlinearSystemSolver {
         : function_(function), function_parameters_(params) {}
     virtual int iterate() = 0;
     int solve(T absolute_accuracy, std::size_t max_iteration) {
+        using std::isfinite;
         while (true) {
             if (boost::numeric::ublas::norm_1(f_) <= absolute_accuracy) {
                 return StatusCode::SUCCESS;
@@ -115,7 +117,7 @@ class NonlinearSystemSolver {
             } catch (...) {
                 return StatusCode::NUMERIC_ERROR;
             }
-            if (std::ranges::any_of(x_, [](T value) { return !std::isfinite(value); })) {
+            if (std::ranges::any_of(x_, [](T value) { return !isfinite(value); })) {
                 return StatusCode::NUMERIC_ERROR;
             }
         }
@@ -126,7 +128,7 @@ class NonlinearSystemSolver {
     //         if (boost::numeric::ublas::norm_1(f_) <= absolute_accuracy) {
     //             int status = StatusCode::SUCCESS;
     //             for (std::size_t i = 0; i < N; ++i) {
-    //                 if (std::abs(dx_(i)) > std::abs(x_(i)) * relative_accuracy + absolute_accuracy) {
+    //                 if (abs(dx_(i)) > abs(x_(i)) * relative_accuracy + absolute_accuracy) {
     //                     status = StatusCode::CONTINUE;
     //                     break;
     //                 }
@@ -145,7 +147,7 @@ class NonlinearSystemSolver {
     //         } catch (...) {
     //             return StatusCode::NUMERIC_ERROR;
     //         }
-    //         if (std::ranges::any_of(x_, [](T value) { return !std::isfinite(value); })) {
+    //         if (std::ranges::any_of(x_, [](T value) { return !isfinite(value); })) {
     //             return StatusCode::NUMERIC_ERROR;
     //         }
     //     }
@@ -155,10 +157,11 @@ class NonlinearSystemSolver {
     const boost::numeric::ublas::bounded_vector<T, N> &lastStep() { return dx_; }
     int eval() { return eval(x_, f_); }
     int eval(const boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f) {
+        using std::isfinite;
         auto status = function_(x, f, function_parameters_);
         if (status != StatusCode::SUCCESS) {
             return status;
-        } else if (std::ranges::any_of(f, [](T value) { return !std::isfinite(value); })) {
+        } else if (std::ranges::any_of(f, [](T value) { return !isfinite(value); })) {
             return StatusCode::NUMERIC_ERROR;
         }
         return StatusCode::SUCCESS;
@@ -175,13 +178,14 @@ class NonlinearSystemSolver {
     }
     int scaleX(boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f, bool &scaled,
                std::size_t max_iteration = 256) {
+        using std::isfinite;
         int status = eval(x, f);
         if (status != StatusCode::SCALING_REQUIRED) {
             return status;
         }
         scaled = true;
         while (max_iteration-- > 0 && status == StatusCode::SCALING_REQUIRED) {
-            if (std::isfinite(f(0))) {
+            if (isfinite(f(0))) {
                 x *= f(0);
             } else {
                 return StatusCode::NUMERIC_ERROR;
@@ -194,70 +198,38 @@ class NonlinearSystemSolver {
                          const boost::numeric::ublas::bounded_vector<T, N> &f, T relative_epsilon,
                          boost::numeric::ublas::bounded_matrix<T, N, N> &jacobian) {
         namespace ublas = boost::numeric::ublas;
+        using std::abs, std::copysign;
         int status = StatusCode::SUCCESS;
         ublas::bounded_vector<T, N> x1(x), f_trial_plus, f_trial_minus;
         for (std::size_t j = 0; j < N; ++j) {
             const T x_j = x(j);
             // auto jacobian_column_j = ublas::matrix_column(jacobian, j);
-            T dx, dx0 = std::abs(x_j) >= 1. ? relative_epsilon * x_j : std::copysign(relative_epsilon, x_j),
-                  dx_limit = std::abs(x_j) * boost::math::tools::epsilon<T>();
-            for (dx = dx0; std::abs(dx) > dx_limit; dx *= 0.5) {
+            T dx, dx0 = abs(x_j) >= 1. ? relative_epsilon * x_j : copysign(relative_epsilon, x_j),
+                  dx_limit = abs(x_j) * boost::math::tools::epsilon<T>();
+            for (dx = dx0; abs(dx) > dx_limit; dx *= 0.5) {
                 x1(j) = x_j + dx;
-                if (status = eval(x1, f_trial_plus); status == StatusCode::SUCCESS)
+                if (status = eval(x1, f_trial_plus); status == StatusCode::SUCCESS) {
                     break;
+                }
             }
             if (status != StatusCode::SUCCESS) {
-                for (dx = dx0; std::abs(dx) > dx_limit; dx *= 0.5) {
+                for (dx = dx0; abs(dx) > dx_limit; dx *= 0.5) {
                     x1(j) = x_j - dx;
-                    if (status = eval(x1, f_trial_minus); status == StatusCode::SUCCESS)
+                    if (status = eval(x1, f_trial_minus); status == StatusCode::SUCCESS) {
                         break;
+                    }
                 }
-                if (status != StatusCode::SUCCESS)
+                if (status != StatusCode::SUCCESS) {
                     return StatusCode::FAILURE;
+                }
                 ublas::matrix_column(jacobian, j) = (f - f_trial_minus) / dx;
             } else {
                 x1(j) = x_j - dx;
-                if (status = eval(x1, f_trial_minus); status != StatusCode::SUCCESS)
+                if (status = eval(x1, f_trial_minus); status != StatusCode::SUCCESS) {
                     ublas::matrix_column(jacobian, j) = (f_trial_plus - f) / dx;
-                else
+                } else {
                     ublas::matrix_column(jacobian, j) = 0.5 * (f_trial_plus - f_trial_minus) / dx;
-            }
-            x1(j) = x_j;
-        }
-        return StatusCode::SUCCESS;
-    }
-    int fourPointJacobian(const boost::numeric::ublas::bounded_vector<T, N> &x,
-                          const boost::numeric::ublas::bounded_vector<T, N> &f, T relative_epsilon,
-                          boost::numeric::ublas::bounded_matrix<T, N, N> &jacobian) {
-        return StatusCode::NOT_IMPLEMENTED;
-        namespace ublas = boost::numeric::ublas;
-        int status = StatusCode::SUCCESS;
-        ublas::bounded_vector<T, N> x1(x), f_trial_plus, f_trial_minus;
-        for (std::size_t j = 0; j < N; ++j) {
-            const T x_j = x(j);
-            // auto jacobian_column_j = ublas::matrix_column(jacobian, j);
-            T dx, dx0 = std::abs(x_j) >= 1. ? relative_epsilon * x_j : std::copysign(relative_epsilon, x_j),
-                  dx_limit = std::abs(x_j) * boost::math::tools::epsilon<T>();
-            for (dx = dx0; std::abs(dx) > dx_limit; dx *= 0.5) {
-                x1(j) = x_j + dx;
-                if (status = eval(x1, f_trial_plus); status == StatusCode::SUCCESS)
-                    break;
-            }
-            if (status != StatusCode::SUCCESS) {
-                for (dx = dx0; std::abs(dx) > dx_limit; dx *= 0.5) {
-                    x1(j) = x_j - dx;
-                    if (status = eval(x1, f_trial_minus); status == StatusCode::SUCCESS)
-                        break;
                 }
-                if (status != StatusCode::SUCCESS)
-                    return StatusCode::FAILURE;
-                ublas::matrix_column(jacobian, j) = (f - f_trial_minus) / dx;
-            } else {
-                x1(j) = x_j - dx;
-                if (status = eval(x1, f_trial_minus); status != StatusCode::SUCCESS)
-                    ublas::matrix_column(jacobian, j) = (f_trial_plus - f) / dx;
-                else
-                    ublas::matrix_column(jacobian, j) = 0.5 * (f_trial_plus - f_trial_minus) / dx;
             }
             x1(j) = x_j;
         }
@@ -268,6 +240,7 @@ class NonlinearSystemSolver {
                                     const boost::numeric::ublas::bounded_vector<T, N> &f, T relative_epsilon,
                                     boost::numeric::ublas::bounded_matrix<T, N, N> &jacobian) {
         namespace ublas = boost::numeric::ublas;
+        using std::abs, std::copysign;
         int status = StatusCode::SUCCESS;
         ublas::bounded_vector<T, N> x1, f_trial_plus, f_trial_minus;
         auto coordinate = ublas::bounded_matrix<T, N, N>();
@@ -282,14 +255,14 @@ class NonlinearSystemSolver {
         for (std::size_t j = 0; j < N; ++j) {
             auto coordinate_column_j = ublas::matrix_column(coordinate, j);
             T dot_product = ublas::inner_prod(x, coordinate_column_j);
-            T dx, dx0 = relative_epsilon * std::copysign(std::max(T{1.}, x_norm), dot_product);
-            for (dx = dx0; std::abs(dx) > dx_limit; dx *= 0.5) {
+            T dx, dx0 = relative_epsilon * copysign(std::max(T{1.}, x_norm), dot_product);
+            for (dx = dx0; abs(dx) > dx_limit; dx *= 0.5) {
                 x1 = x + dx * coordinate_column_j;
                 if (status = eval(x1, f_trial_plus); status == StatusCode::SUCCESS)
                     break;
             }
             if (status != StatusCode::SUCCESS) {
-                for (dx = dx0; std::abs(dx) > dx_limit; dx *= 0.5) {
+                for (dx = dx0; abs(dx) > dx_limit; dx *= 0.5) {
                     x1 = x - dx * coordinate_column_j;
                     if (status = eval(x1, f_trial_minus); status == StatusCode::SUCCESS) {
                         break;
@@ -311,12 +284,13 @@ class NonlinearSystemSolver {
         return StatusCode::SUCCESS;
     }
     int hessian(const boost::numeric::ublas::bounded_vector<T, N> &x, const boost::numeric::ublas::bounded_vector<T, N> &f,
-                T relative_epsilon, boost::numeric::ublas::bounded_vector<T, N> &jacobian,
-                boost::numeric::ublas::bounded_matrix<T, N, N> &hessian) { // TODO: Check!
+                T relative_epsilon, boost::numeric::ublas::bounded_vector<T, N> &gradient,
+                boost::numeric::ublas::bounded_matrix<T, N, N> &hessian) {
         namespace ublas = boost::numeric::ublas;
+        using std::abs, std::copysign;
         ublas::bounded_vector<T, N> x1;
         ublas::bounded_vector<T, N> f_trial;
-        const T f_norm = ublas::norm_2(f);
+        const T f_norm_square = ublas::norm_2_square(f);
         ublas::bounded_vector<T, N> dx;
         // f_{0, 0} = f0
         // f_{-1,0} = f0 - g0 * dx0 + 0.5 * G00 * dx0^2
@@ -331,17 +305,19 @@ class NonlinearSystemSolver {
         x1 = x; // copy x into x1
         for (std::size_t i = 0; i < N; ++i) {
             T x_i = x(i);
-            dx(i) = std::abs(x_i) >= 1. ? relative_epsilon * x_i : relative_epsilon * x_i;
+            dx(i) = abs(x_i) >= 1. ? relative_epsilon * x_i : copysign(relative_epsilon, x_i);
             x1(i) = x_i + dx(i);
-            if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS)
+            if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS) {
                 return f_stat;
-            T f_trial_norm = ublas::norm_2(f_trial);
+            }
+            T f_trial_norm = ublas::norm_2_square(f_trial);
             x1(i) = x_i - dx(i);
-            if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS)
+            if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS) {
                 return f_stat;
+            }
             x1(i) = x_i;
-            jacobian(i) = (f_trial_norm - ublas::norm_2(f_trial)) / (2. * dx(i));
-            hessian(i, i) = (f_trial_norm + ublas::norm_2(f_trial) - 2. * f_norm) / power2(dx(i));
+            gradient(i) = (f_trial_norm - ublas::norm_2_square(f_trial)) / (4. * dx(i));
+            hessian(i, i) = 0.5 * (f_trial_norm + ublas::norm_2_square(f_trial) - 2. * f_norm_square) / power2(dx(i));
         }
         for (std::size_t i = 1; i < N; ++i) {
             x1 = x;
@@ -353,23 +329,25 @@ class NonlinearSystemSolver {
                 if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS) {
                     return f_stat;
                 }
-                df += ublas::norm_2(f_trial);
+                df += ublas::norm_2_square(f_trial);
                 x1(j) = x_j - dx(j);
                 if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS) {
                     return f_stat;
                 }
-                df -= ublas::norm_2(f_trial);
+                df -= ublas::norm_2_square(f_trial);
                 x1(i) = x_i - dx(i);
                 if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS) {
                     return f_stat;
                 }
-                df += ublas::norm_2(f_trial);
+                df += ublas::norm_2_square(f_trial);
                 x1(j) = x_j + dx(j);
-                if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS)
+                if (int f_stat = eval(x1, f_trial); f_stat != StatusCode::SUCCESS) {
                     return f_stat;
-                df -= ublas::norm_2(f_trial);
+                }
+                x1(j) = x_j;
+                df -= ublas::norm_2_square(f_trial);
                 df /= 4. * dx[i] * dx[j];
-                hessian(i, j) = hessian(j, i) = df;
+                hessian(i, j) = hessian(j, i) = 0.5 * df;
             }
         }
         return StatusCode::SUCCESS;
@@ -415,6 +393,7 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
     }
     int iterate() override {
         namespace ublas = boost::numeric::ublas;
+        using std::cos, std::sin;
         T min_norm_square = boost::math::tools::max_value<T>(), next_angle = central_angle_;
         const auto accept = [this, &min_norm_square, &next_angle]() {
             this->dx_ = x_trial_ - this->x_;
@@ -425,8 +404,8 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
             central_angle_ = modBy2Pi(next_angle);
             return StatusCode::SUCCESS;
         };
-        this->dx_(0) = std::cos(central_angle_);
-        this->dx_(1) = std::sin(central_angle_);
+        this->dx_(0) = cos(central_angle_);
+        this->dx_(1) = sin(central_angle_);
         x_trial_ = this->x_ + step_length_ * this->dx_;
         if (int status = this->scaleX(x_trial_, f_trial_); status == StatusCode::SUCCESS) {
             if (min_norm_square = ublas::norm_2_square(f_trial_); min_norm_square < f_norm_square_) {
@@ -450,8 +429,8 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
         for (std::size_t i = 0; i < directional_num_; ++i) {
             for (const int sign : {1, -1}) {
                 const T direction = central_angle_ + sign * delta_angle;
-                this->dx_(0) = std::cos(direction);
-                this->dx_(1) = std::sin(direction);
+                this->dx_(0) = cos(direction);
+                this->dx_(1) = sin(direction);
                 x_trial_ = this->x_ + step_length_ * this->dx_;
                 if (int status = this->scaleX(x_trial_, f_trial_); status == StatusCode::SUCCESS) {
                     if (const T norm_square = ublas::norm_2_square(f_trial_); norm_square < min_norm_square) {

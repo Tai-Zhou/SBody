@@ -42,11 +42,14 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
         : NonlinearSystemSolver<T, N, Parameter>(function, params), permutation_(N) {}
     int set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
         namespace ublas = boost::numeric::ublas;
+        using std::abs;
         this->x_ = x;
-        if (int status = this->scaleX(); status != StatusCode::SUCCESS)
+        if (int status = this->scaleX(); status != StatusCode::SUCCESS) {
             return status;
-        for (int i = 0; i < N; ++i)
-            f_norm_weight_(i) = 1. / (boost::math::tools::root_epsilon<T>() + std::abs(this->f_(i)));
+        }
+        for (int i = 0; i < N; ++i) {
+            f_norm_weight_(i) = 1. / (boost::math::tools::root_epsilon<T>() + abs(this->f_(i)));
+        }
         f_norm_square_ = ublas::norm_2_square(this->f_); // ublas::norm_2(ublas::element_prod(this->f_, this->f_norm_weight_));
         lambda_ = 0.;
         trust_radius_ = trust_radius <= 0. ? ublas::norm_2(this->x_) : trust_radius;
@@ -69,8 +72,9 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
             gradient_ = ublas::prod(ublas::trans(jacobian_), this->f_);
             B_ = ublas::prod(ublas::trans(jacobian_), jacobian_);
             std::iota(permutation_.begin(), permutation_.end(), 0);
-            if (status = ublas::lu_factorize(jacobian_, permutation_); status != StatusCode::SUCCESS)
-                return status;
+            if (ublas::lu_factorize(jacobian_, permutation_) != StatusCode::SUCCESS) {
+                return StatusCode::SINGULAR_MATRIX;
+            }
             this->dx_ = this->f_;
             ublas::lu_substitute(jacobian_, permutation_, this->dx_);
             T dx_norm = ublas::norm_2(this->dx_);
@@ -81,8 +85,9 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
                     [this, &status](T lambda) -> std::tuple<T, T> {
                         this->B_lambda_ = this->B_ + lambda * ublas::identity_matrix<T>(N);
                         std::iota(this->permutation_.begin(), this->permutation_.end(), 0);
-                        if (status = ublas::lu_factorize(this->B_lambda_, this->permutation_); status != StatusCode::SUCCESS)
-                            return status;
+                        if (ublas::lu_factorize(this->B_lambda_, this->permutation_) != StatusCode::SUCCESS) {
+                            return StatusCode::SINGULAR_MATRIX;
+                        }
                         this->dx_ = this->gradient_;
                         ublas::lu_substitute(this->B_lambda_, this->permutation_, this->dx_);
                         this->B_lambda_1_dx = this->dx_;

@@ -17,25 +17,27 @@
 #include <string>
 #include <utility>
 
+using namespace std;
+
 namespace sbody {
-CSV::CSV(std::filesystem::path&& file_path, const std::vector<std::size_t>& feature_shape, char separator)
+CSV::CSV(filesystem::path &&file_path, const vector<size_t> &feature_shape, char separator)
     : Writer(
           [&] {
               if (feature_shape.size() != 1 || feature_shape.front() == 0) {
-                  throw std::invalid_argument("CSV feature shape must contain one positive column count");
+                  throw invalid_argument("CSV feature shape must contain one positive column count");
               }
-              return std::move(file_path);
+              return move(file_path);
           }(),
-          "csv", std::ios::out),
+          "csv", ios::out),
       separator_(separator), column_count_(feature_shape.front()) {}
 
-void CSV::save(const double data[], std::size_t length) {
-    for (std::size_t i = 0; i < length; ++i) {
+void CSV::save(const double data[], size_t length) {
+    for (size_t i = 0; i < length; ++i) {
         save(data[i]);
     }
 }
 void CSV::save(const double datum) {
-    const std::string datum_s = std::format("{}", datum);
+    const string datum_s = format("{}", datum);
     if (column_index_ != 0) {
         put(separator_);
     }
@@ -48,8 +50,7 @@ void CSV::save(const double datum) {
 
 void CSV::finalize() {
     if (column_index_ != 0) {
-        throw std::ios_base::failure(
-            std::format("incomplete CSV row: expected {} columns, got {}", column_count_, column_index_));
+        throw ios_base::failure(format("incomplete CSV row: expected {} columns, got {}", column_count_, column_index_));
     }
 }
 } // namespace sbody

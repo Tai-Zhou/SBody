@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <csignal>
 #include <string>
 
 namespace sbody {
@@ -40,6 +41,9 @@ enum StatusCode {
     NOT_IMPLEMENTED,
     COMPUTATION_TIMEOUT,
 };
+
+// Report a handled SIGINT with the conventional shell exit status.
+inline constexpr int INTERRUPTED_EXIT_CODE = 128 + SIGINT;
 
 std::string toString(StatusCode code);
 } // namespace sbody

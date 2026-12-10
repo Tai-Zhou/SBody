@@ -11,8 +11,10 @@
 
 #pragma once
 
+#include <concepts>
 #include <cstdio>
 #include <format>
+#include <ios>
 #include <print>
 #include <string>
 #include <utility>
@@ -20,6 +22,16 @@
 // #include "Utility.hpp"
 
 namespace sbody {
+// A negative decimal count selects the default floating-point format.
+template <typename T>
+std::string formatScalar(const T &value, int decimals = -1) {
+    if constexpr (std::floating_point<T>) {
+        return decimals < 0 ? std::format("{}", value) : std::format("{:.{}f}", value, decimals);
+    } else {
+        return decimals < 0 ? value.str() : value.str(decimals, std::ios_base::fixed);
+    }
+}
+
 enum class LogLevel {
     TRACE = -2,
     DEBUG = -1,

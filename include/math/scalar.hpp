@@ -15,8 +15,9 @@
 namespace sbody {
 template <typename T>
 T sign(T x) {
-    if (x >= 0.)
+    if (x >= 0.) {
         return 1.;
+    }
     return -1.;
 }
 
@@ -44,9 +45,11 @@ T power4(T x) {
  */
 template <typename T>
 T squareRoot(T x) {
-    if (x <= 0.)
+    using std::sqrt;
+    if (x <= 0.) {
         return 0.;
-    return std::sqrt(x);
+    }
+    return sqrt(x);
 }
 
 template <typename T>

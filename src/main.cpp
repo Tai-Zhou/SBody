@@ -9,6 +9,7 @@
  *
  */
 
+#include <atomic>
 #include <csignal>
 #include <filesystem>
 #include <format>
@@ -25,14 +26,9 @@
 #include "particle_motion.hpp"
 
 using namespace sbody;
+using namespace std;
 
-void interruptHandler(int signum) {
-    std::print("\r\033[KSBody exiting...\n");
-    indicators::show_console_cursor(true);
-    exit(signum);
-}
-
-void registerParticleMotion(CLI::App &app, RuntimeConfig<real_t> &config) {
+void registerParticleMotion(CLI::App &app, RuntimeConfig &config) {
     app.add_option("-m,--mass", config.mass_, "mass of the source (M_sun)")->check(CLI::PositiveNumber)->capture_default_str();
     app.add_option("-n,--metric", config.metric_name_, "Post-Newtonian/Schwarzschild/Kerr/KerrTaubNUT")->capture_default_str();
     app.add_option("-s,--spin", config.metric_params_.spin_, "spin of the source")->capture_default_str();
@@ -58,7 +54,7 @@ void registerParticleMotion(CLI::App &app, RuntimeConfig<real_t> &config) {
 // void registerShadow(CLI::App &app, RuntimeConfig &config) { // TODO:
 // }
 
-CLI::App *registerBenchmarks(CLI::App &app, std::size_t &thread_num) {
+CLI::App *registerBenchmarks(CLI::App &app, size_t &thread_num) {
     auto benchmark = app.add_subcommand("benchmark", "run benchmark");
     benchmark->require_subcommand(1);
     benchmark->add_subcommand("serial");
@@ -71,12 +67,12 @@ CLI::App *registerBenchmarks(CLI::App &app, std::size_t &thread_num) {
 
 int main(int argc, char *argv[]) {
     CLI::App main_cli{"A relativistic ray tracing program."};
-    main_cli.set_version_flag("-V,--version", std::format("SBody {} ({})\n\nC++: {}\nCompiler: {} {}\nCMake: {}\nBoost: {}",
-                                                          SBODY_VERSION, PRECISION_NAME, SBODY_CPP_STANDARD, SBODY_COMPILER_ID,
-                                                          SBODY_COMPILER_VERSION, SBODY_CMAKE_VERSION, SBODY_BOOST_VERSION));
-    RuntimeConfig<real_t> runtime_cfg;
+    main_cli.set_version_flag("-V,--version", format("SBody {} ({})\n\nC++: {}\nCompiler: {} {}\nCMake: {}\nBoost: {}",
+                                                     SBODY_VERSION, PRECISION_NAME, SBODY_CPP_STANDARD, SBODY_COMPILER_ID,
+                                                     SBODY_COMPILER_VERSION, SBODY_CMAKE_VERSION, SBODY_BOOST_VERSION));
+    RuntimeConfig runtime_cfg;
     registerParticleMotion(main_cli, runtime_cfg);
-    std::size_t thread_num = 0;
+    size_t thread_num = 0;
     const auto *benchmark = registerBenchmarks(main_cli, thread_num);
     main_cli.footer("SUPPORT:\n  https://github.com/tai-zhou/SBody");
     main_cli.get_formatter()->enable_footer_formatting(false);
@@ -87,26 +83,32 @@ int main(int argc, char *argv[]) {
         return main_cli.exit(e);
     }
     if (argc == 1) {
-        std::cout << main_cli.help();
+        cout << main_cli.help();
         return 0;
     }
-    if (benchmark->parsed()) {
-        if (benchmark->got_subcommand("parallel")) {
-            return parallelBenchmark(thread_num);
-        }
-        return serialBenchmark();
-    }
-    if (runtime_cfg.validate() == false) {
-        std::print(stderr, "Invalid configuration!\n");
+    const bool run_benchmark = benchmark->parsed();
+    if (!run_benchmark && runtime_cfg.validate() == false) {
+        print(stderr, "Invalid configuration!\n");
         return 1;
     }
-    signal(SIGINT, interruptHandler);
+    static atomic_flag interrupt_requested{};
+    signal(SIGINT, [](int) noexcept { interrupt_requested.test_and_set(memory_order_relaxed); });
     try {
-        return particleMotion(runtime_cfg);
-    } catch (const std::filesystem::filesystem_error &e) {
-        std::println(stderr, "{}", e.what());
-    } catch (const std::ios_base::failure &e) {
-        std::println(stderr, "{}", e.what());
+        int status;
+        if (run_benchmark) {
+            status = benchmark->got_subcommand("parallel") ? parallelBenchmark(thread_num, interrupt_requested)
+                                                           : serialBenchmark(interrupt_requested);
+        } else {
+            status = particleMotion<real_t>(runtime_cfg, interrupt_requested);
+        }
+        if (status == INTERRUPTED_EXIT_CODE) {
+            println(stderr, "\r\033[KSBody interrupted.");
+        }
+        return status;
+    } catch (const filesystem::filesystem_error &e) {
+        println(stderr, "{}", e.what());
+    } catch (const ios_base::failure &e) {
+        println(stderr, "{}", e.what());
     }
     return StatusCode::INPUT_OUTPUT_ERROR;
 }

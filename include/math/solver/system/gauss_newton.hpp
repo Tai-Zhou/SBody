@@ -56,6 +56,7 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
     }
     int iterate() override {
         namespace ublas = boost::numeric::ublas;
+        using std::isfinite;
         if (trust_radius_ < std::max(T{1.}, ublas::norm_2(this->x_)) * boost::math::tools::epsilon<T>() * 100.) {
             return StatusCode::TRUST_REGION_TOO_SMALL;
         }
@@ -71,8 +72,8 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
         gradient_ = ublas::prod(ublas::trans(jacobian_), this->f_);
         B_ = ublas::prod(ublas::trans(jacobian_), jacobian_);
         std::iota(permutation_.begin(), permutation_.end(), 0);
-        if (status = ublas::lu_factorize(jacobian_, permutation_); status != StatusCode::SUCCESS) {
-            return status;
+        if (ublas::lu_factorize(jacobian_, permutation_) != StatusCode::SUCCESS) {
+            return StatusCode::SINGULAR_MATRIX;
         }
         this->dx_ = -this->f_;
         ublas::lu_substitute(jacobian_, permutation_, this->dx_);
@@ -94,7 +95,7 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
         const T actual_reduction = f_norm_square_ - f_trial_norm_square;
         const T predicted_reduction = T{-2.} * ublas::inner_prod(gradient_, this->dx_) -
                                       ublas::inner_prod(ublas::trans(this->dx_), ublas::prod(B_, this->dx_));
-        const T rho = (std::isfinite(actual_reduction) && std::isfinite(predicted_reduction) && predicted_reduction > T{0.})
+        const T rho = (isfinite(actual_reduction) && isfinite(predicted_reduction) && predicted_reduction > T{0.})
                           ? actual_reduction / predicted_reduction
                           : T{0.};
         if (trustRegionStep(rho, dx_norm, trust_radius_)) {

@@ -9,6 +9,7 @@
  */
 
 #include <cassert>
+#include <cmath>
 #include <vector>
 
 #include <boost/algorithm/algorithm.hpp>
@@ -21,8 +22,8 @@
 #include "units.hpp"
 
 namespace py = pybind11;
-using namespace std;
 using namespace sbody;
+using namespace std;
 
 constexpr double SHADOW_TRACE_ABS_ACC = 1e-12;
 
@@ -35,8 +36,9 @@ py::array_t<double> kerrCoverage(double spin, double theta) {
     ProgressBar bars(2, "Kerr Coverage");
     auto result = py::array_t<double>(201 * 201 * 4 * 201);
     memset(result.mutable_data(), 0xff, sizeof(double) * 201 * 201 * 4 * 201);
-    if (!isnan(result.data()[0]))
+    if (isfinite(result.data()[0])) {
         return py::array_t<double>();
+    }
     for (int i = 0; i < 201; ++i)
         u[i] = 1. / (7.3090991130925094 - 0.01 * i);
     int offset = 4 * 201;
@@ -70,8 +72,9 @@ py::array_t<double> kerrRingShape(const py::array_t<double> r, double R, double 
     ublas::vector<double> u(N);
     auto result = py::array_t<double>(101 * 4 * N);
     memset(result.mutable_data(), 0xff, sizeof(double) * 101 * 4 * N);
-    if (!isnan(result.data()[0]))
+    if (isfinite(result.data()[0])) {
         return py::array_t<double>();
+    }
     for (int i = 0; i < N; ++i)
         u[i] = 1. / r.at(i);
     int offset = 4 * N;

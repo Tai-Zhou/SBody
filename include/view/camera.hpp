@@ -56,7 +56,7 @@ class Camera : public View<T> {
             throw std::logic_error("Camera tracing requires Hamiltonian photon integration");
         const T pixel_size = 2. * half_angle * r / pixel, t1 = 1000.;
         boost::numeric::odeint::controlled_runge_kutta<
-            boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>>>
+            boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>, T>>
             integration_stepper;
         for (std::size_t i = 0; i < pixel; ++i)
             for (std::size_t j = 0; j < pixel; ++j)
@@ -65,10 +65,11 @@ class Camera : public View<T> {
 #pragma omp parallel for
         for (int p = pixel * pixel - 1; p >= 0; --p) {
             this->metric_.normalizeNullGeodesic(initial_positions_[p], 1.);
-            observed_energies_[p] = this->observedPhotonEnergy(initial_positions_[p]);
+            observed_energies_[p] =
+                this->metric_.photonEnergy(this->position_, initial_positions_[p], TimeSystem::T, TimeSystem::T);
             this->metric_.lagrangianToHamiltonian(initial_positions_[p]);
             if (boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(this->integration_system_),
-                                                           initial_positions_[p], initial_times_[p], t1, -1.0) > 0) {
+                                                           initial_positions_[p], initial_times_[p], t1, T{-1.}) > 0) {
                 initial_times_[p] = t1;
             }
         }
@@ -87,7 +88,7 @@ class Camera : public View<T> {
             int i = p / pixel_;
             int j = p - i * pixel_;
             boost::numeric::odeint::controlled_runge_kutta<
-                boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>>>
+                boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>, T>>
                 integration_stepper;
             boost::numeric::ublas::bounded_vector<T, 8> photon, last;
             int status = StatusCode::SUCCESS;
@@ -128,7 +129,7 @@ class Camera : public View<T> {
      */
     int lens(InfraContext &infra_context) {
         boost::numeric::odeint::controlled_runge_kutta<
-            boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>>>
+            boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>, T>>
             integration_stepper;
         const T t1 = -1000. * this->r_, pixelPerAngle = 0.5 * pixel_ / half_angle_;
         File rec(FileFormat::NUMPY, "lens", {2});
@@ -148,7 +149,7 @@ class Camera : public View<T> {
                 int status = 0;
                 std::copy(initial_positions_[idx].begin(), initial_positions_[idx].end(), photon.begin());
                 boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(this->integration_system_), photon, t,
-                                                           t1, -1.0);
+                                                           t1, T{-1.});
                 if (status > 0)
                     infra_context.logger_.warning("Camera::lens() status = {}", status);
                 if (photon[1] <= 3.)

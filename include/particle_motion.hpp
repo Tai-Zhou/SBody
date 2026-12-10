@@ -12,6 +12,8 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
+#include <boost/math/constants/constants.hpp>
 #include <chrono>
 #include <format>
 #include <functional>
@@ -40,7 +42,7 @@
 
 namespace sbody {
 template <typename T>
-int particleMotion(RuntimeConfig<T> &config) {
+int particleMotion(RuntimeConfig &config, const std::atomic_flag &interrupt_requested) {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{config.t_calculation_};
     std::optional<ProgressBar> progress_bar;
     InfraContext infra_context;
@@ -55,28 +57,40 @@ int particleMotion(RuntimeConfig<T> &config) {
     }
     infra_context.output_dir_ = config.output_dir_;
 
-    Unit unit(config.mass_);
+    Unit<T> unit(config.mass_);
     std::size_t t_step_number = config.t_step_number_;
     std::size_t Hamiltonian = 0;
     std::size_t PN = 1;
     std::size_t ray = 1;
     int rest_mass = 1;
     bool display_progress = config.progress_bar_;
-    T inc = config.observer_inclination_ * DEG_IN_RAD, eps = config.observer_rotation_ * DEG_IN_RAD;
-    T a = config.kepler_[0] * unit.mpc, e = config.kepler_[1], inclination = config.kepler_[2] * DEG_IN_RAD,
-      periapsis = config.kepler_[3] * DEG_IN_RAD, ascending_node = config.kepler_[4] * DEG_IN_RAD,
-      true_anomaly = config.kepler_[5] * DEG_IN_RAD; // true_anomaly is ignored in this case.
+    T inc = config.observer_inclination_ * boost::math::constants::degree<T>(),
+      eps = config.observer_rotation_ * boost::math::constants::degree<T>();
+    T a = config.kepler_[0] * unit.mpc, e = config.kepler_[1],
+      inclination = config.kepler_[2] * boost::math::constants::degree<T>(),
+      periapsis = config.kepler_[3] * boost::math::constants::degree<T>(),
+      ascending_node = config.kepler_[4] * boost::math::constants::degree<T>(),
+      true_anomaly = config.kepler_[5] * boost::math::constants::degree<T>(); // true_anomaly is ignored in this case.
     T input_parameter[10];
     std::unique_ptr<View<T>> view_ptr;
     std::unique_ptr<Camera<T>> camera_ptr;
     T t_final = config.t_final_ * unit.s;
     T t = 8.3564958220072 * unit.yr, t1 = 0., t_step = t_final / t_step_number;
-    std::unique_ptr<Metric<T>> main_metric = createMetric(config.metric_, config.metric_params_);
+    const auto &input_params = config.metric_params_;
+    const MetricParameters<T> metric_params{
+        .PN_ = input_params.PN_,
+        .PN1_ = static_cast<T>(input_params.PN1_),
+        .charge_ = static_cast<T>(input_params.charge_),
+        .spin_ = static_cast<T>(input_params.spin_),
+        .NUT_ = static_cast<T>(input_params.NUT_),
+    };
+    std::unique_ptr<Metric<T>> main_metric = createMetric(config.metric_, metric_params);
     if (config.metric_ == MetricType::POST_NEWTONIAN) {
         ray = 0;
     }
     std::string str_format =
-        std::format(" ({:f},{:f})[{:f},{:f}]", config.metric_params_.spin_, config.metric_params_.NUT_, inc, eps);
+        std::format(" ({},{})[{},{}]", formatScalar(config.metric_params_.spin_, 6),
+                    formatScalar(config.metric_params_.NUT_, 6), formatScalar(inc, 6), formatScalar(eps, 6));
     std::future<int> shadow_result;
     std::future<int> lens_result;
     if (display_progress) {
@@ -99,8 +113,8 @@ int particleMotion(RuntimeConfig<T> &config) {
             lens_result = std::async(std::launch::async, &Camera<T>::lens, camera_ptr.get(), std::ref(infra_context));
     }
     TimeSystem star_time = TimeSystem::T;
-    Particle star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, config.absolute_accuracy_, config.relative_accuracy_,
-                    false);
+    Particle<T> star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, config.absolute_accuracy_,
+                       config.relative_accuracy_, false);
     int status = 0;
     if (status = star_0.initializeSchwarzschildKeplerianApocenter(a, e, inclination, periapsis, ascending_node, inc, eps);
         status != StatusCode::SUCCESS) {
@@ -108,15 +122,21 @@ int particleMotion(RuntimeConfig<T> &config) {
     }
     boost::numeric::ublas::bounded_vector<T, 8> position;
     boost::numeric::ublas::bounded_vector<T, 5> view_info;
-    T h = 0., step_percent = 100. / t_step_number;
+    T h = 0.;
+    double step_percent = 100. / t_step_number;
     auto object_pointer_collector = std::vector<Object<T> *>{&star_0};
     if (status = star_0.integratorApply(t, 0., h); status != StatusCode::SUCCESS) {
         infra_context.logger_.warning("star_0.IntegratorApply() = {}", status);
         return status;
     }
+    if (interrupt_requested.test(std::memory_order_relaxed)) {
+        return INTERRUPTED_EXIT_CODE;
+    }
     File record(infra_context.output_format_, infra_context.output_dir_ / "mcmc test", {17});
     h = 0.;
-    for (std::size_t i = 1; i <= t_step_number && std::chrono::steady_clock::now() < deadline; ++i) {
+    for (std::size_t i = 1; i <= t_step_number && !interrupt_requested.test(std::memory_order_relaxed) &&
+                            std::chrono::steady_clock::now() < deadline;
+         ++i) {
         t1 += t_step;
         if (status = star_0.integratorApply(t, t1, h); status > 0) {
             infra_context.logger_.error("main status = {}", status);
@@ -129,7 +149,7 @@ int particleMotion(RuntimeConfig<T> &config) {
         }
         if ((ray & 1) && view_ptr->trace(position, star_time, view_info, config.absolute_accuracy_, config.relative_accuracy_,
                                          true, false, infra_context) == StatusCode::SUCCESS) {
-            view_info[2] = T{1} / view_info[2];
+            view_info[2] = T{1.} / view_info[2];
             view_info[3] /= unit.s;
         } else {
             std::fill(view_info.begin(), view_info.end(), std::numeric_limits<T>::quiet_NaN());
@@ -147,6 +167,10 @@ int particleMotion(RuntimeConfig<T> &config) {
         if (display_progress) {
             infra_context.progress_bar_->setProgress(0, i * step_percent);
         }
+    }
+    if (interrupt_requested.test(std::memory_order_relaxed)) {
+        record.discard();
+        return INTERRUPTED_EXIT_CODE;
     }
     if (std::chrono::steady_clock::now() >= deadline) {
         record.discard();
@@ -172,6 +196,10 @@ int particleMotion(RuntimeConfig<T> &config) {
             record.discard();
             return lens_status;
         }
+    }
+    if (interrupt_requested.test(std::memory_order_relaxed)) {
+        record.discard();
+        return INTERRUPTED_EXIT_CODE;
     }
     return record.close();
 }
