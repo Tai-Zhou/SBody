@@ -21,7 +21,6 @@
 #include <functional>
 #include <limits>
 #include <memory>
-#include <numeric>
 #include <span>
 #include <stdexcept>
 #include <system_error>
@@ -43,7 +42,6 @@
 #include "infra/status.hpp"
 #include "math/geometry.hpp"
 #include "math/interpolation.hpp"
-#include "math/precision.hpp"
 #include "metric/metrics.hpp"
 #include "object/particle.hpp"
 #include "units.hpp"
@@ -57,7 +55,7 @@ using namespace std;
 
 constexpr double HOTSPOT_TRACE_INNER_RADIUS = 3.0;
 // [UNT-03] formulas/unt/unt.py
-constexpr double M_SUN_RG_IN_PARSEC_MAS = 1.0 / (20896825544594.496 * mas_in_rad<double>());
+constexpr double M_SUN_RG_IN_PARSEC_MAS = 1.0 / (20896825544594.496 * mas<double>());
 constexpr double SPEED_OF_LIGHT_IN_KM_PER_SECOND = 299792.458;
 
 enum class HotspotDataIndex : size_t {
@@ -213,28 +211,33 @@ HotspotParameterLayout getHotspotParameterLayout(HotspotMode mode) {
 
 size_t hotspotParameterIndex(span<const HotspotParameter> layout, HotspotParameter parameter) {
     const auto iter = ranges::find(layout, parameter);
-    if (iter == layout.end())
+    if (iter == layout.end()) {
         throw invalid_argument("Parameter is absent from this hotspot mode");
+    }
     return static_cast<size_t>(iter - layout.begin());
 }
 
 size_t checkedHotspotParameterMask(size_t mask, size_t parameter_count, const char *name) {
-    if (mask >> parameter_count)
+    if (mask >> parameter_count) {
         throw invalid_argument(format("{} contains bits outside the hotspot parameter layout", name));
+    }
     return mask;
 }
 
 vector<double> copyHotspotParameterArray(const py::array_t<double, py::array::c_style> &values, size_t parameter_count,
                                          const char *name) {
-    if (values.ndim() != 1 || static_cast<size_t>(values.size()) != parameter_count)
+    if (values.ndim() != 1 || static_cast<size_t>(values.size()) != parameter_count) {
         throw invalid_argument(format("{} must have shape ({},)", name, parameter_count));
+    }
     return {values.data(), values.data() + values.size()};
 }
 
 void validateHotspotBounds(const vector<double> &lower, const vector<double> &upper) {
-    for (size_t i = 0; i < lower.size(); ++i)
-        if (!(lower[i] < upper[i]))
+    for (size_t i = 0; i < lower.size(); ++i) {
+        if (!(lower[i] < upper[i])) {
             throw invalid_argument(format("lower_bound[{}] must be less than upper_bound[{}]", i, i));
+        }
+    }
 }
 
 bool withinHotspotBounds(double value, double lower, double upper) {
@@ -245,10 +248,11 @@ vector<double> makeHotspotFixedParameters(const py::array_t<double, py::array::c
                                           const vector<double> &upper, size_t fix_switch) {
     auto fixed = copyHotspotParameterArray(values, lower.size(), "fix_value");
     for (size_t i = 0; i < fixed.size(); ++i) {
-        if ((fix_switch & (1UL << i)) == 0)
+        if ((fix_switch & (1UL << i)) == 0) {
             fixed[i] = 0.;
-        else if (!withinHotspotBounds(fixed[i], lower[i], upper[i]))
+        } else if (!withinHotspotBounds(fixed[i], lower[i], upper[i])) {
             throw invalid_argument(format("fix_value[{}] must be finite and within its bounds", i));
+        }
     }
     return fixed;
 }
@@ -277,8 +281,9 @@ constexpr FILE *HOTSPOT_STD_OUT = nullptr;
 constexpr FILE *HOTSPOT_STD_ERR = nullptr;
 
 py::array_t<double> hotspotExit(const vector<double> &x, const InfraContext &infra_context) {
-    for (size_t i = 0; i < x.size(); ++i)
+    for (size_t i = 0; i < x.size(); ++i) {
         infra_context.logger_.info("x[{}]={}", i, formatScalar(x[i]));
+    }
     return py::array_t<double>();
 }
 
@@ -343,25 +348,29 @@ HotspotObservationData extractObservationalData(const py::array_t<double, py::ar
     }
 
     const auto data_num = static_cast<size_t>(obs_data.shape(1));
-    if (data_num == 0)
+    if (data_num == 0) {
         throw invalid_argument("obs_data must contain at least one observation");
+    }
     HotspotObservationData result;
     const auto data = obs_data.unchecked<2>();
 
     for (size_t i = 0; i < result.size(); ++i) {
         result[i].reserve(data_num);
-        for (size_t sample = 0; sample < data_num; ++sample)
+        for (size_t sample = 0; sample < data_num; ++sample) {
             result[i].push_back(data(i, sample));
+        }
     }
-    if (!validHotspotObservationTimes(result[to_underlying(HotspotObservationIndex::TIME)]))
+    if (!validHotspotObservationTimes(result[to_underlying(HotspotObservationIndex::TIME)])) {
         throw invalid_argument("Observation times must be finite, nonnegative, and strictly increasing");
+    }
     return result;
 }
 
 vector<HotspotObservationData>
 extractObservationalDataList(const vector<py::array_t<double, py::array::c_style>> &obs_data_list) {
-    if (obs_data_list.empty())
+    if (obs_data_list.empty()) {
         throw invalid_argument("obs_data_list must contain at least one event");
+    }
     vector<HotspotObservationData> result;
     result.reserve(obs_data_list.size());
     for (const auto &obs_data : obs_data_list) {
@@ -375,7 +384,7 @@ int initializeHotspotMotion(const Unit<double> &unit, Hotspot<double> &hotspot, 
                             const Metric<double> &metric, HotspotMode mode) {
     using enum HotspotParameter;
     const double R = x[DISTANCE] * unit.pc;
-    const double r = x[RADIUS] * R * mas_in_rad<double>();
+    const double r = x[RADIUS] * R * mas<double>();
     const double inclination = x[INCLINATION] * boost::math::constants::degree<double>();
     const double rotation = x[ROTATION] * boost::math::constants::degree<double>();
     switch (mode) {
@@ -394,7 +403,7 @@ int initializeHotspotMotion(const Unit<double> &unit, Hotspot<double> &hotspot, 
     case HotspotMode::CYLINDRICAL:
     case HotspotMode::CYLINDRICAL_FIXED_ENERGY:
         return hotspot.initializeCylindrical(r, x[PHASE] * boost::math::constants::degree<double>(),
-                                             x[HEIGHT] * R * mas_in_rad<double>(), x[VERTICAL_VELOCITY], x[ANGULAR_VELOCITY],
+                                             x[HEIGHT] * R * mas<double>(), x[VERTICAL_VELOCITY], x[ANGULAR_VELOCITY],
                                              mode == HotspotMode::CYLINDRICAL_FIXED_ENERGY);
     // [ORB-19] formulas/orb/orbit.py
     case HotspotMode::GEODESIC_CONSERVED:
@@ -415,14 +424,16 @@ int initializeHotspotMotion(const Unit<double> &unit, Hotspot<double> &hotspot, 
             rotation);
     // [ORB-20] formulas/orb/orbit.py
     case HotspotMode::CONICAL_CONSERVED: {
-        if (metric.name() != "Schwarzschild")
+        if (metric.name() != "Schwarzschild") {
             return StatusCode::NOT_IMPLEMENTED;
+        }
         const double theta = x[POLAR_ANGLE] * boost::math::constants::degree<double>();
         const double f = 1. - 2. / r, g33 = power2(r * sinTheta(theta));
         const double radial_velocity = x[RADIAL_VELOCITY];
         const double numerator = f - power2(radial_velocity) / f;
-        if (g33 == 0. || numerator <= 0.)
+        if (g33 == 0. || numerator <= 0.) {
             return StatusCode::DOMAIN_ERROR;
+        }
         const double axial_angular_momentum = x[AXIAL_ANGULAR_MOMENTUM];
         const double dtau_dt = sqrt(numerator / (1. + power2(axial_angular_momentum) / g33));
         const double dphi_dt = axial_angular_momentum * dtau_dt / g33;
@@ -452,8 +463,9 @@ py::array_t<double> calculateHotspotFullOrbit(const vector<double> &values, int 
     const auto motion_mode = static_cast<HotspotMode>(mode);
     const HotspotParameters x(values, motion_mode);
     const double rows = 4. * t1;
-    if (!x.validForOrbit() || !isfinite(rows) || rows < 0. || rows > 1000000)
+    if (!x.validForOrbit() || !isfinite(rows) || rows < 0. || rows > 1000000) {
         return py::array_t<double>();
+    }
     Unit unit(x[MASS]);
     InfraContext infra_context(HOTSPOT_LOG_LEVEL, HOTSPOT_STD_OUT, HOTSPOT_STD_ERR);
     const double R = x[DISTANCE] * unit.pc, inclination = x[INCLINATION] * boost::math::constants::degree<double>(),
@@ -479,8 +491,9 @@ py::array_t<double> calculateHotspotFullOrbit(const vector<double> &values, int 
     int first_trace_failure_status = StatusCode::SUCCESS;
     for (size_t i = 0; i < tStepNumber; ++i) {
         t_1 += t_step;
-        if (const int status = hotspot.integratorApply(t, t_1, h); status != StatusCode::SUCCESS)
+        if (const int status = hotspot.integratorApply(t, t_1, h); status != StatusCode::SUCCESS) {
             throw runtime_error(format("Hotspot orbit integration failed at step {} (status {})", i + 1, status));
+        }
         hotspot.position(position);
         double *trace_result = result_ptr + to_underlying(HotspotDataIndex::APPARENT_ALPHA);
         fill_n(trace_result, view_info.size(), numeric_limits<double>::quiet_NaN());
@@ -491,8 +504,9 @@ py::array_t<double> calculateHotspotFullOrbit(const vector<double> &values, int 
                 view_info[3] /= unit.s;
                 copy(view_info.begin(), view_info.end(), trace_result);
             } else {
-                if (!allow_trace_gaps)
+                if (!allow_trace_gaps) {
                     throw runtime_error(format("Hotspot ray tracing failed at step {} (status {})", i + 1, status));
+                }
                 if (trace_failure_count++ == 0) {
                     first_trace_failure_step = i + 1;
                     first_trace_failure_status = status;
@@ -548,8 +562,9 @@ int calculateHotspotOrbitWithGRDelay(const Unit<double> &unit, View<double> &vie
         if (this_obs_time + gr_offset - 0.1 > obs_time.at(idx)) {
             return status;
         }
-        if (estimate_idx + 2 < estimate_step.size())
+        if (estimate_idx + 2 < estimate_step.size()) {
             ++estimate_idx;
+        }
         return StatusCode::SUCCESS;
     }
     sample.position_ = this_position;
@@ -558,8 +573,9 @@ int calculateHotspotOrbitWithGRDelay(const Unit<double> &unit, View<double> &vie
     sample.arrival_time_ = sample.coordinate_time_ + t0 - sample.view_info_[3];
     sample.integrals_[0] = hotspot.energy();
     sample.integrals_[1] = hotspot.angularMomentum();
-    if (!isfinite(sample.arrival_time_))
+    if (!isfinite(sample.arrival_time_)) {
         return StatusCode::NUMERIC_ERROR;
+    }
     gr_offset = sample.arrival_time_ - this_obs_time;
     if (abs(gr_offset) > 3600.) { // difference between Romer delay and full GR delay
         return StatusCode::FAILURE;
@@ -569,8 +585,9 @@ int calculateHotspotOrbitWithGRDelay(const Unit<double> &unit, View<double> &vie
         const double observed_time = obs_time.at(idx);
         const double interval = sample.arrival_time_ - last_sample.arrival_time_;
         if (!(interval > 0.) ||
-            min(abs(observed_time - last_sample.arrival_time_), abs(observed_time - sample.arrival_time_)) > 10. * interval)
+            min(abs(observed_time - last_sample.arrival_time_), abs(observed_time - sample.arrival_time_)) > 10. * interval) {
             return StatusCode::NUMERIC_ERROR;
+        }
         ublas::bounded_vector<double, 8> cartesian_position;
         interpolateSphericalPositionToCartesian(observed_time, last_sample.arrival_time_, sample.arrival_time_,
                                                 last_sample.position_, sample.position_, cartesian_position);
@@ -650,8 +667,9 @@ tuple<py::array_t<double>, int> calculateHotspotOrbit(const vector<double> &valu
     using enum HotspotParameter;
     const auto motion_mode = static_cast<HotspotMode>(mode);
     const HotspotParameters x(values, motion_mode);
-    if (!x.validForOrbit())
+    if (!x.validForOrbit()) {
         return {py::array_t<double>(), StatusCode::INVALID_ARGUMENT};
+    }
     Unit unit(x[MASS]);
 #ifdef SBODY_RELEASE
     auto t_start = chrono::steady_clock::now();
@@ -694,13 +712,15 @@ tuple<py::array_t<double>, int> calculateHotspotOrbit(const vector<double> &valu
                     format("log/hotspot/metric_{}/mode_{}/trace/{}", metric, mode,
                            chrono::duration_cast<chrono::milliseconds>(chrono::system_clock::now().time_since_epoch()).count()),
                     {6});
-                if (static_cast<HotspotMetric>(metric) == HotspotMetric::KERR)
+                if (static_cast<HotspotMetric>(metric) == HotspotMetric::KERR) {
                     numpy.save(x[SPIN]);
-                else
+                } else {
                     numpy.save(0.0);
+                }
                 numpy.save(inclination);
-                for (size_t i = 0; i < 4; ++i)
+                for (size_t i = 0; i < 4; ++i) {
                     numpy.save(last_position[i]);
+                }
                 // Closing reports I/O errors without replacing the original trace status.
                 (void)numpy.close();
             } catch (const system_error &e) {
@@ -750,20 +770,24 @@ tuple<py::array_t<double>, int> calculateHotspotOrbit(const vector<double> &valu
                 if (status = calculateHotspotOrbitWithGRDelay(
                         unit, *view_ptr, hotspot, estimate_step, estimate_idx, obs_time, idx, this_obs_time, gr_offset, t, t0,
                         this_position, last_gr_sample, result_ptr, calculate_magnification, infra_context);
-                    status != StatusCode::SUCCESS)
+                    status != StatusCode::SUCCESS) {
                     return {hotspotExit(values, infra_context), status};
-                if (idx >= size)
+                }
+                if (idx >= size) {
                     break;
+                }
             }
         } else if (this_obs_time > obs_time.at(idx)) {
             if (status = calculateHotspotOrbitWithRomerDelay(unit, *view_ptr, hotspot, obs_time, idx, last_obs_time,
                                                              this_obs_time, t_step, t_rec, last_position, this_position,
                                                              cartesian_position, romer_view_info, result_ptr, ray_tracing,
                                                              calculate_magnification, infra_context);
-                status != StatusCode::SUCCESS)
+                status != StatusCode::SUCCESS) {
                 return {hotspotExit(values, infra_context), status};
-            if (idx >= size)
+            }
+            if (idx >= size) {
                 break;
+            }
         }
         last_obs_time = this_obs_time;
         swap(last_position, this_position);
@@ -775,37 +799,43 @@ tuple<py::array_t<double>, int> calculateHotspotOrbitChecked(const vector<double
                                                              bool ray_tracing, bool gr_time_delay,
                                                              const vector<double> &obs_time, bool calculate_magnification,
                                                              const InfraContext &infra_context) {
-    if (!validHotspotObservationTimes(obs_time))
+    if (!validHotspotObservationTimes(obs_time)) {
         return {py::array_t<double>(), StatusCode::INVALID_ARGUMENT};
+    }
     return calculateHotspotOrbit(values, metric, mode, ray_tracing, gr_time_delay, obs_time, calculate_magnification,
                                  infra_context);
 }
 
 double schwarzschildPericenter(double radius, double radial_velocity, double energy, double angular_momentum) {
     const double missing = numeric_limits<double>::quiet_NaN();
-    if (radius <= 2. || !isfinite(energy) || !isfinite(angular_momentum))
+    if (radius <= 2. || !isfinite(energy) || !isfinite(angular_momentum)) {
         return missing;
+    }
 
     // R(u) = (dr/dtau)^2 for u = 1/r. A pericenter bounds the allowed interval at larger u.
     const double u0 = 1. / radius, energy2 = power2(energy), momentum2 = power2(angular_momentum);
     const double tolerance = 32. * numeric_limits<double>::epsilon();
     const double slope = 2. + 2. * momentum2 * u0 * (3. * u0 - 1.);
     if (abs(radial_velocity) <= tolerance * max(double{1.}, abs(energy)) &&
-        slope <= tolerance * max(double{1.}, momentum2 * u0))
+        slope <= tolerance * max(double{1.}, momentum2 * u0)) {
         return radius;
-    if (momentum2 <= 12.)
+    }
+    if (momentum2 <= 12.) {
         return missing;
+    }
 
     const double discriminant = sqrt(1. - 12. / momentum2);
     const double outer_extremum = 2. / (momentum2 * (1. + discriminant));
     const double inner_extremum = (1. + discriminant) / 6.;
-    if (u0 >= inner_extremum)
+    if (u0 >= inner_extremum) {
         return missing;
+    }
     const auto radial = [energy2, momentum2](double u) { return fma(2. * u - 1., 1. + momentum2 * power2(u), energy2); };
     const double outer_value = radial(outer_extremum), inner_value = radial(inner_extremum);
     // At the barrier energy a noncircular orbit can only approach the double root asymptotically.
-    if (outer_value <= 0. || inner_value >= -tolerance * max(double{1.}, energy2))
+    if (outer_value <= 0. || inner_value >= -tolerance * max(double{1.}, energy2)) {
         return missing;
+    }
 
     boost::uintmax_t max_iterations = 64;
     const auto bracket = boost::math::tools::toms748_solve(radial, outer_extremum, inner_extremum, outer_value, inner_value,
@@ -816,8 +846,9 @@ double schwarzschildPericenter(double radius, double radial_velocity, double ene
 
 py::array_t<double> calculateHotspotEnergyAngularMomentumAndMinimumRadius(const vector<double> &values, int metric) {
     const HotspotParameters x(values, HotspotMode::GEODESIC);
-    if (!x.validForOrbit())
+    if (!x.validForOrbit()) {
         return py::array_t<double>();
+    }
     Unit unit(x[HotspotParameter::MASS]);
     unique_ptr<Metric<double>> main_metric;
     InfraContext infra_context(HOTSPOT_LOG_LEVEL, HOTSPOT_STD_OUT, HOTSPOT_STD_ERR);
@@ -840,8 +871,9 @@ py::array_t<double> calculateHotspotEnergyAngularMomentumAndMinimumRadius(const 
             power2(radius) * hypot(hotspot.position(6), sin(hotspot.position(2)) * hotspot.position(7)) / dtau_dt;
         result_ptr[1] = angular_momentum;
         result_ptr[2] = schwarzschildPericenter(radius, hotspot.position(5) / dtau_dt, energy, angular_momentum);
-    } else
+    } else {
         result_ptr[1] = hotspot.angularMomentum();
+    }
     return result;
 }
 
@@ -855,8 +887,9 @@ double hotspotFluxChi2(vector<double> &x, int metric, vector<double> &intrinsic_
         flux_sigma.size() != count || !ranges::all_of(intrinsic_time, finite) || !ranges::all_of(obs_magnification, finite) ||
         !ranges::all_of(obs_flux, finite) ||
         !ranges::all_of(obs_doppler_factor, [](double value) { return isfinite(value) && value > 0.; }) ||
-        !ranges::all_of(flux_sigma, [](double error) { return isfinite(error) && error > 0.; }))
+        !ranges::all_of(flux_sigma, [](double error) { return isfinite(error) && error > 0.; })) {
         return numeric_limits<double>::infinity();
+    }
     Unit unit(x.at(0));
     InfraContext infra_context(HOTSPOT_LOG_LEVEL, HOTSPOT_STD_OUT, HOTSPOT_STD_ERR);
     unique_ptr<Metric<double>> main_metric;
@@ -869,11 +902,12 @@ double hotspotFluxChi2(vector<double> &x, int metric, vector<double> &intrinsic_
     Hotspot<double> hotspot(*main_metric, TimeSystem::TAU, DynamicalSystem::LAGRANGIAN, HOTSPOT_TRACE_ABS_ACC,
                             HOTSPOT_TRACE_REL_ACC, x.at(0), x.at(1), x.at(2) * unit.s, x.at(3) * unit.s, false);
     double chi2 = 0.;
-    for (size_t i = 0; i < obs_flux.size(); ++i)
+    for (size_t i = 0; i < obs_flux.size(); ++i) {
         chi2 += power2(
             (fluxDensity(hotspot.spectralDensity(intrinsic_time.at(i), obs_doppler_factor.at(i)), obs_magnification.at(i)) -
              obs_flux.at(i)) /
             flux_sigma.at(i));
+    }
     return chi2;
 }
 
@@ -887,8 +921,9 @@ tuple<py::array_t<double>, int> calculateHotspotDistinctChi2(const vector<double
     const auto &times = obs_data[to_underlying(HotspotObservationIndex::TIME)];
     auto [results, status] = calculateHotspotOrbit(values, metric, mode, ray_tracing || calculate_flux_chi2, gr_time_delay,
                                                    times, calculate_flux_chi2, infra_context);
-    if (results.size() == 0)
+    if (results.size() == 0) {
         return {py::array_t<double>(), status};
+    }
     const size_t size = times.size();
     auto result = py::array_t<double>(size);
     double *result_ptr = result.mutable_data();
@@ -911,15 +946,16 @@ tuple<py::array_t<double>, int> calculateHotspotDistinctChi2(const vector<double
             result_ptr[i] = power2((flux.at(i) - fluxDensity(spectral_density, magnification)) / flux_sigma.at(i));
         }
     }
-    if (!calculate_motion_chi2)
+    if (!calculate_motion_chi2) {
         return {result, StatusCode::SUCCESS};
+    }
     const double mass = x[MASS], distance = x[DISTANCE];
     const double ra_offset = x[RA_OFFSET], dec_offset = x[DEC_OFFSET];
     const auto &ra = obs_data[to_underlying(HotspotObservationIndex::RA)];
     const auto &ra_sigma = obs_data[to_underlying(HotspotObservationIndex::RA_SIGMA)];
     const auto &dec = obs_data[to_underlying(HotspotObservationIndex::DEC)];
     const auto &dec_sigma = obs_data[to_underlying(HotspotObservationIndex::DEC_SIGMA)];
-    if (light_bending)
+    if (light_bending) {
         for (size_t i = 0; i < size; ++i) {
             const double alpha = results.at(i, to_underlying(HotspotDataIndex::APPARENT_ALPHA));
             const double beta = results.at(i, to_underlying(HotspotDataIndex::APPARENT_BETA));
@@ -927,7 +963,7 @@ tuple<py::array_t<double>, int> calculateHotspotDistinctChi2(const vector<double
             result_ptr[i] +=
                 power2((dec.at(i) - beta * mass * M_SUN_RG_IN_PARSEC_MAS / distance - dec_offset) / dec_sigma.at(i));
         }
-    else {
+    } else {
         const double inclination = x[INCLINATION] * boost::math::constants::degree<double>(),
                      rotation = x[ROTATION] * boost::math::constants::degree<double>();
         const double sin_inc = sin(inclination), cos_inc = cos(inclination);
@@ -956,11 +992,13 @@ tuple<double, int> calculateHotspotChi2(const vector<double> &x, int metric, int
                                         const InfraContext &infra_context) {
     auto [result, status] = calculateHotspotDistinctChi2(x, metric, mode, ray_tracing, light_bending, gr_time_delay,
                                                          calculate_motion_chi2, calculate_flux_chi2, obs_data, infra_context);
-    if (result.size() == 0)
+    if (result.size() == 0) {
         return {numeric_limits<double>::infinity(), status};
+    }
     double chi2 = 0.0;
-    for (size_t i = 0; i < result.size(); ++i)
+    for (size_t i = 0; i < result.size(); ++i) {
         chi2 += result.at(i);
+    }
     if (black_hole_sigma > 0.) {
         const HotspotParameters parameters(x, static_cast<HotspotMode>(mode));
         chi2 += (power2(parameters[HotspotParameter::RA_OFFSET]) + power2(parameters[HotspotParameter::DEC_OFFSET])) /
@@ -977,8 +1015,9 @@ tuple<py::array_t<double>, int> calculateHotspotDistinctChi2Checked(const vector
                                                                     bool calculate_motion_chi2, bool calculate_flux_chi2,
                                                                     const HotspotObservationData &obs_data,
                                                                     const InfraContext &infra_context) {
-    if (!validHotspotChi2Observations(obs_data, calculate_motion_chi2, calculate_flux_chi2))
+    if (!validHotspotChi2Observations(obs_data, calculate_motion_chi2, calculate_flux_chi2)) {
         return {py::array_t<double>(), StatusCode::INVALID_ARGUMENT};
+    }
     return calculateHotspotDistinctChi2(values, metric, mode, ray_tracing, light_bending, gr_time_delay, calculate_motion_chi2,
                                         calculate_flux_chi2, obs_data, infra_context);
 }
@@ -988,8 +1027,9 @@ tuple<double, int> calculateHotspotChi2Checked(const vector<double> &x, int metr
                                                bool calculate_motion_chi2, bool calculate_flux_chi2,
                                                const HotspotObservationData &obs_data, const InfraContext &infra_context) {
     if (!isfinite(black_hole_sigma) || black_hole_sigma < 0. ||
-        !validHotspotChi2Observations(obs_data, calculate_motion_chi2, calculate_flux_chi2))
+        !validHotspotChi2Observations(obs_data, calculate_motion_chi2, calculate_flux_chi2)) {
         return {numeric_limits<double>::infinity(), StatusCode::INVALID_ARGUMENT};
+    }
     return calculateHotspotChi2(x, metric, mode, ray_tracing, light_bending, gr_time_delay, black_hole_sigma,
                                 calculate_motion_chi2, calculate_flux_chi2, obs_data, infra_context);
 }
@@ -997,12 +1037,14 @@ tuple<double, int> calculateHotspotChi2Checked(const vector<double> &x, int metr
 int hotspotOrbitTest(const py::array_t<double, py::array::c_style> x, int metric, int mode) {
     using enum HotspotParameter;
     const auto motion_mode = static_cast<HotspotMode>(mode);
-    if (x.ndim() != 1 || x.size() == 0)
+    if (x.ndim() != 1 || x.size() == 0) {
         return StatusCode::INVALID_ARGUMENT;
+    }
     const vector<double> x_vec(x.data(), x.data() + x.size());
     const HotspotParameters parameters(x_vec, motion_mode);
-    if (!parameters.validForOrbit())
+    if (!parameters.validForOrbit()) {
         return StatusCode::INVALID_ARGUMENT;
+    }
     Unit unit(parameters[MASS]);
     InfraContext infra_context(HOTSPOT_LOG_LEVEL, HOTSPOT_STD_OUT, HOTSPOT_STD_ERR);
     unique_ptr<Metric<double>> main_metric;
@@ -1023,8 +1065,9 @@ int hotspotOrbitTest(const py::array_t<double, py::array::c_style> x, int metric
             infra_context.logger_.error("[!] IntegratorApply status = {}", status);
             return StatusCode::FAILURE;
         }
-        if (hotspot.position(1) < HOTSPOT_TRACE_INNER_RADIUS)
+        if (hotspot.position(1) < HOTSPOT_TRACE_INNER_RADIUS) {
             break;
+        }
 #ifndef SBODY_RELEASE
         hotspot.normalize();
 #endif
@@ -1079,40 +1122,47 @@ class HotspotEvent {
           infra_context_(HOTSPOT_LOG_LEVEL, HOTSPOT_STD_OUT, HOTSPOT_STD_ERR) {
         validateHotspotBounds(lower_bound_, upper_bound_);
         embed_x_ = makeHotspotFixedParameters(fix_value, lower_bound_, upper_bound_, fix_switch_);
-        if (black_hole_constraint_ && (!isfinite(black_hole_sigma_) || black_hole_sigma_ < 0.))
+        if (black_hole_constraint_ && (!isfinite(black_hole_sigma_) || black_hole_sigma_ < 0.)) {
             throw invalid_argument("black_hole_sigma must be finite and nonnegative");
+        }
     };
 
     StatusCode embedCheck(const py::array_t<double, py::array::c_style> x) {
-        if (x.ndim() != 1 || static_cast<size_t>(x.size()) != expected_x_size_)
+        if (x.ndim() != 1 || static_cast<size_t>(x.size()) != expected_x_size_) {
             return StatusCode::INVALID_ARGUMENT;
+        }
         auto x_uncheck = x.unchecked<1>();
         size_t x_idx = 0;
-        for (size_t i = 0; i < value_dim_; ++i)
+        for (size_t i = 0; i < value_dim_; ++i) {
             if ((fix_switch_ & (1UL << i)) == 0) {
                 embed_x_[i] = x_uncheck(x_idx++);
-                if (!withinHotspotBounds(embed_x_[i], lower_bound_[i], upper_bound_[i]))
+                if (!withinHotspotBounds(embed_x_[i], lower_bound_[i], upper_bound_[i])) {
                     return StatusCode::INVALID_ARGUMENT;
+                }
             }
+        }
         return StatusCode::SUCCESS;
     }
 
     py::array_t<double> calculateFullOrbit(const py::array_t<double, py::array::c_style> x, double t1) {
-        if (embedCheck(x) != StatusCode::SUCCESS)
+        if (embedCheck(x) != StatusCode::SUCCESS) {
             return py::array_t<double>();
+        }
         return calculateHotspotFullOrbit(embed_x_, metric_, motion_mode_, gr_time_delay_, t1);
     }
     tuple<py::array_t<double>, int> calculateOrbit(const py::array_t<double, py::array::c_style> x,
                                                    bool calculate_magnification) {
-        if (embedCheck(x) != StatusCode::SUCCESS)
+        if (embedCheck(x) != StatusCode::SUCCESS) {
             return {py::array_t<double>(), StatusCode::INVALID_ARGUMENT};
+        }
         return calculateHotspotOrbit(embed_x_, metric_, motion_mode_, ray_tracing_, gr_time_delay_,
                                      obs_data_[to_underlying(HotspotObservationIndex::TIME)], calculate_magnification,
                                      infra_context_);
     }
     double motionChi2FromOrbitResult(const py::array_t<double, py::array::c_style> orbit_result) {
-        if (orbit_result.size() == 0)
+        if (orbit_result.size() == 0) {
             return numeric_limits<double>::infinity();
+        }
         using enum HotspotParameter;
         const HotspotParameters x(embed_x_, static_cast<HotspotMode>(motion_mode_));
         const double mass = x[MASS], distance = x[DISTANCE];
@@ -1122,14 +1172,14 @@ class HotspotEvent {
         const auto &ra_sigma = obs_data_[to_underlying(HotspotObservationIndex::RA_SIGMA)];
         const auto &dec = obs_data_[to_underlying(HotspotObservationIndex::DEC)];
         const auto &dec_sigma = obs_data_[to_underlying(HotspotObservationIndex::DEC_SIGMA)];
-        if (light_bending_)
+        if (light_bending_) {
             for (size_t i = 0; i < data_num_; ++i) {
                 const double alpha = orbit_result.at(i, to_underlying(HotspotDataIndex::APPARENT_ALPHA));
                 const double beta = orbit_result.at(i, to_underlying(HotspotDataIndex::APPARENT_BETA));
                 chi2 += power2((ra.at(i) + alpha * mass * M_SUN_RG_IN_PARSEC_MAS / distance - ra_offset) / ra_sigma.at(i));
                 chi2 += power2((dec.at(i) - beta * mass * M_SUN_RG_IN_PARSEC_MAS / distance - dec_offset) / dec_sigma.at(i));
             }
-        else {
+        } else {
             infra_context_.logger_.error("Inclination and rotation is ignored!");
             double inclination = x[INCLINATION] * boost::math::constants::degree<double>(),
                    rotation = x[ROTATION] * boost::math::constants::degree<double>();
@@ -1150,8 +1200,10 @@ class HotspotEvent {
     }
     tuple<double, int> calculateChi2(const py::array_t<double, py::array::c_style> x, bool calculate_motion_chi2,
                                      bool calculate_flux_chi2) {
-        if (!observation_validity_.supports(calculate_motion_chi2, calculate_flux_chi2) || embedCheck(x) != StatusCode::SUCCESS)
+        if (!observation_validity_.supports(calculate_motion_chi2, calculate_flux_chi2) ||
+            embedCheck(x) != StatusCode::SUCCESS) {
             return {numeric_limits<double>::infinity(), StatusCode::INVALID_ARGUMENT};
+        }
         auto [chi2, status] = calculateHotspotChi2(embed_x_, metric_, motion_mode_, ray_tracing_, light_bending_,
                                                    gr_time_delay_, black_hole_constraint_ ? black_hole_sigma_ : 0.0,
                                                    calculate_motion_chi2, calculate_flux_chi2, obs_data_, infra_context_);
@@ -1236,13 +1288,16 @@ class HotspotCombinationEvent {
           additional_dim_(first_event_dim_ - popcount(combination_switch_)),
           expected_x_size_(first_event_dim_ + additional_dim_ * (event_num_ - 1)), black_hole_sigma_(black_hole_sigma),
           conical_switch_([this, mode, conical_switch] {
-              if (conical_switch == to_underlying(ConicalFlip::NONE))
+              if (conical_switch == to_underlying(ConicalFlip::NONE)) {
                   return conical_switch;
+              }
               const auto hotspot_mode = static_cast<HotspotMode>(mode);
-              if (hotspot_mode != HotspotMode::CONICAL && hotspot_mode != HotspotMode::CONICAL_FIXED_ENERGY)
+              if (hotspot_mode != HotspotMode::CONICAL && hotspot_mode != HotspotMode::CONICAL_FIXED_ENERGY) {
                   throw invalid_argument("Conical flips are supported only in modes 2 and 4");
-              if (static_cast<size_t>(bit_width(conical_switch)) >= event_num_)
+              }
+              if (static_cast<size_t>(bit_width(conical_switch)) >= event_num_) {
                   throw invalid_argument("Conical flips reference an event outside the selection");
+              }
               const auto polar_angle_index =
                   hotspotParameterIndex(getHotspotParameterLayout(hotspot_mode).parameters_, HotspotParameter::POLAR_ANGLE);
               return (fix_switch_ & (1UL << polar_angle_index)) ? to_underlying(ConicalFlip::NONE) : conical_switch;
@@ -1250,42 +1305,50 @@ class HotspotCombinationEvent {
           infra_context_(HOTSPOT_LOG_LEVEL, HOTSPOT_STD_OUT, HOTSPOT_STD_ERR) {
         validateHotspotBounds(lower_bound_, upper_bound_);
         embed_x_list_.assign(event_num_, makeHotspotFixedParameters(fix_value, lower_bound_, upper_bound_, fix_switch_));
-        if (conical_switch_ != conical_switch)
+        if (conical_switch_ != conical_switch) {
             conicalFlip(conical_switch);
-        if (black_hole_constraint_ && (!isfinite(black_hole_sigma_) || black_hole_sigma_ <= 0.))
+        }
+        if (black_hole_constraint_ && (!isfinite(black_hole_sigma_) || black_hole_sigma_ <= 0.)) {
             throw invalid_argument("black_hole_sigma must be finite and positive for a joint constraint");
+        }
     };
 
     StatusCode embedCheck(const py::array_t<double, py::array::c_style> x) {
         size_t x_idx = 0, embed_idx = first_event_dim_ - additional_dim_;
-        if (x.ndim() != 1 || static_cast<size_t>(x.size()) != expected_x_size_)
+        if (x.ndim() != 1 || static_cast<size_t>(x.size()) != expected_x_size_) {
             return StatusCode::INVALID_ARGUMENT;
+        }
         auto x_uncheck = x.unchecked<1>();
-        for (size_t i = 0; i < value_dim_; ++i)
+        for (size_t i = 0; i < value_dim_; ++i) {
             if ((fix_switch_ & (1UL << i)) == 0) {
                 embed_x_list_[0][i] = x_uncheck(x_idx);
-                if (!withinHotspotBounds(embed_x_list_[0][i], lower_bound_[i], upper_bound_[i]))
+                if (!withinHotspotBounds(embed_x_list_[0][i], lower_bound_[i], upper_bound_[i])) {
                     return StatusCode::INVALID_ARGUMENT;
+                }
                 if (combination_switch_ & (1UL << i)) {
-                    for (size_t j = 1; j < event_num_; ++j)
+                    for (size_t j = 1; j < event_num_; ++j) {
                         embed_x_list_[j][i] = embed_x_list_[0][i];
+                    }
                 } else {
                     for (size_t j = 1; j < event_num_; ++j) {
                         embed_x_list_[j][i] = x_uncheck(additional_dim_ * j + embed_idx);
-                        if (!withinHotspotBounds(embed_x_list_[j][i], lower_bound_[i], upper_bound_[i]))
+                        if (!withinHotspotBounds(embed_x_list_[j][i], lower_bound_[i], upper_bound_[i])) {
                             return StatusCode::INVALID_ARGUMENT;
+                        }
                     }
                     ++embed_idx;
                 }
                 ++x_idx;
             }
+        }
         conicalFlip(conical_switch_);
         return StatusCode::SUCCESS;
     }
 
     void conicalFlip(size_t conical_switch) {
-        if (conical_switch == to_underlying(ConicalFlip::NONE))
+        if (conical_switch == to_underlying(ConicalFlip::NONE)) {
             return;
+        }
         const auto mode = static_cast<HotspotMode>(motion_mode_);
         const auto polar_angle_index =
             hotspotParameterIndex(getHotspotParameterLayout(mode).parameters_, HotspotParameter::POLAR_ANGLE);
@@ -1300,36 +1363,42 @@ class HotspotCombinationEvent {
     void printEmbed() {
         for (size_t i = 0; i < event_num_; ++i) {
             py::print("Event", i);
-            for (size_t j = 0; j < value_dim_; ++j)
+            for (size_t j = 0; j < value_dim_; ++j) {
                 py::print("  ", embed_x_list_[i][j]);
+            }
         }
     }
 
     py::array_t<double> calculateFullOrbit(const py::array_t<double, py::array::c_style> x, size_t event_idx, double t1) {
-        if (event_idx >= event_num_ || embedCheck(x) != StatusCode::SUCCESS)
+        if (event_idx >= event_num_ || embedCheck(x) != StatusCode::SUCCESS) {
             return py::array_t<double>();
+        }
         return calculateHotspotFullOrbit(embed_x_list_[event_idx], metric_, motion_mode_, gr_time_delay_, t1);
     }
 
     tuple<py::array_t<double>, int> calculateOrbit(const py::array_t<double, py::array::c_style> x, size_t event_idx,
                                                    bool calculate_magnification) {
-        if (event_idx >= event_num_ || embedCheck(x) != StatusCode::SUCCESS)
+        if (event_idx >= event_num_ || embedCheck(x) != StatusCode::SUCCESS) {
             return {py::array_t<double>(), StatusCode::INVALID_ARGUMENT};
+        }
         return calculateHotspotOrbit(embed_x_list_[event_idx], metric_, motion_mode_, ray_tracing_, gr_time_delay_,
                                      obs_data_list_[event_idx][to_underlying(HotspotObservationIndex::TIME)],
                                      calculate_magnification, infra_context_);
     }
     tuple<double, int> calculateChi2(const py::array_t<double, py::array::c_style> x, bool calculate_motion_chi2,
                                      bool calculate_flux_chi2) {
-        if (!observation_validity_.supports(calculate_motion_chi2, calculate_flux_chi2) || embedCheck(x) != StatusCode::SUCCESS)
+        if (!observation_validity_.supports(calculate_motion_chi2, calculate_flux_chi2) ||
+            embedCheck(x) != StatusCode::SUCCESS) {
             return {numeric_limits<double>::infinity(), StatusCode::INVALID_ARGUMENT};
+        }
         double chi2 = 0.0;
         for (size_t i = 0; i < event_num_; ++i) {
             auto [chi2_i, status] =
                 calculateHotspotChi2(embed_x_list_[i], metric_, motion_mode_, ray_tracing_, light_bending_, gr_time_delay_, 0.0,
                                      calculate_motion_chi2, calculate_flux_chi2, obs_data_list_[i], infra_context_);
-            if (status != StatusCode::SUCCESS)
+            if (status != StatusCode::SUCCESS) {
                 return {numeric_limits<double>::infinity(), status};
+            }
             chi2 += chi2_i;
         }
         if (calculate_motion_chi2 && black_hole_constraint_) {
@@ -1403,43 +1472,52 @@ class HotspotBlackHoleCombinationEvent {
           obs_data_list_(extractObservationalDataList(obs_data_list)), event_num_(obs_data_list_.size()),
           observation_validity_(obs_data_list_), black_hole_sigma_(black_hole_sigma),
           infra_context_(HOTSPOT_LOG_LEVEL, HOTSPOT_STD_OUT, HOTSPOT_STD_ERR) {
-        if (event_fix_values.size() != event_num_)
+        if (event_fix_values.size() != event_num_) {
             throw invalid_argument("event_fix_values must provide one array per event");
+        }
         validateHotspotBounds(lower_bound_, upper_bound_);
         embed_x_list_.reserve(event_num_);
-        for (const auto &values : event_fix_values)
+        for (const auto &values : event_fix_values) {
             embed_x_list_.push_back(makeHotspotFixedParameters(values, lower_bound_, upper_bound_, fix_switch_));
-        if (black_hole_constraint_ && (!isfinite(black_hole_sigma_) || black_hole_sigma_ <= 0.))
+        }
+        if (black_hole_constraint_ && (!isfinite(black_hole_sigma_) || black_hole_sigma_ <= 0.)) {
             throw invalid_argument("black_hole_sigma must be finite and positive for a joint constraint");
+        }
     };
 
     StatusCode embedCheck(const py::array_t<double, py::array::c_style> x) {
-        if (x.ndim() != 1 || static_cast<size_t>(x.size()) != expected_x_size_)
+        if (x.ndim() != 1 || static_cast<size_t>(x.size()) != expected_x_size_) {
             return StatusCode::INVALID_ARGUMENT;
+        }
         auto x_uncheck = x.unchecked<1>();
         size_t x_idx = 0;
-        for (size_t i = 0; i < value_dim_; ++i)
+        for (size_t i = 0; i < value_dim_; ++i) {
             if ((fix_switch_ & (1UL << i)) == 0) {
                 double val = x_uncheck(x_idx++);
                 if (!withinHotspotBounds(val, lower_bound_[i], upper_bound_[i])) {
                     return StatusCode::INVALID_ARGUMENT;
                 }
-                for (size_t j = 0; j < event_num_; ++j)
+                for (size_t j = 0; j < event_num_; ++j) {
                     embed_x_list_[j][i] = val;
+                }
             }
+        }
         return StatusCode::SUCCESS;
     }
     tuple<double, int> calculateChi2(const py::array_t<double, py::array::c_style> x, bool calculate_motion_chi2,
                                      bool calculate_flux_chi2) {
-        if (!observation_validity_.supports(calculate_motion_chi2, calculate_flux_chi2) || embedCheck(x) != StatusCode::SUCCESS)
+        if (!observation_validity_.supports(calculate_motion_chi2, calculate_flux_chi2) ||
+            embedCheck(x) != StatusCode::SUCCESS) {
             return {numeric_limits<double>::infinity(), StatusCode::INVALID_ARGUMENT};
+        }
         double chi2 = 0.0;
         for (size_t i = 0; i < event_num_; ++i) {
             auto [chi2_i, status] =
                 calculateHotspotChi2(embed_x_list_[i], metric_, motion_mode_, ray_tracing_, light_bending_, gr_time_delay_, 0.0,
                                      calculate_motion_chi2, calculate_flux_chi2, obs_data_list_[i], infra_context_);
-            if (status != StatusCode::SUCCESS)
+            if (status != StatusCode::SUCCESS) {
                 return {numeric_limits<double>::infinity(), status};
+            }
             chi2 += chi2_i;
         }
         if (calculate_motion_chi2 && black_hole_constraint_) {
@@ -1479,8 +1557,9 @@ void bindHotspotParameterTypes(py::module_ &m, const py::module_ &enum_module) {
         if (!py::hasattr(m, name)) {
             py::dict flags;
             flags["NONE"] = 0;
-            for (size_t i = 0; i < parameters.size(); ++i)
+            for (size_t i = 0; i < parameters.size(); ++i) {
                 flags[py::cast(parameters[i]).attr("name")] = py::int_(size_t{1} << i);
+            }
             bindHotspotFlagType(enum_module, m, name, flags, "Mask of positions in the full hotspot parameter vector.");
         }
         parameter_types[member] = m.attr(name);

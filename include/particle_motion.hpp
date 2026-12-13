@@ -109,8 +109,9 @@ int particleMotion(RuntimeConfig &config, const std::atomic_flag &interrupt_requ
     }
     if (ray & 10) {
         camera_ptr = std::make_unique<Camera<T>>(*main_metric, 1000, 5e-2, 1.e3, inc, eps);
-        if (ray & 8)
+        if (ray & 8) {
             lens_result = std::async(std::launch::async, &Camera<T>::lens, camera_ptr.get(), std::ref(infra_context));
+        }
     }
     TimeSystem star_time = TimeSystem::T;
     Particle<T> star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, config.absolute_accuracy_,

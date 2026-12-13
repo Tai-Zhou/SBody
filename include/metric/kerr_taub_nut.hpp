@@ -132,9 +132,10 @@ class KerrTaubNUT : public Metric<T> {
             const T r = y[1], r2 = power2(r);
             const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
             const T Delta = r2 - 2. * r - l2_ + a2_;
-            if (time == TimeSystem::T)
+            if (time == TimeSystem::T) {
                 return (Delta - a2_ * sin2_theta + 2. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) * y[7]) /
                        ((r2 + power2(l_ + a_ * cos_theta)) * y[4]);
+            }
             // time == TimeSystem::TAU
             return ((Delta - a2_ * sin2_theta) * y[4] + 2. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) * y[7]) /
                    (r2 + power2(l_ + a_ * cos_theta));
@@ -148,10 +149,11 @@ class KerrTaubNUT : public Metric<T> {
             const T r = y[1], r2 = power2(r);
             const T sin2_theta = power2(sin(y[2])), cos_theta = cosTheta(y[2]);
             const T Delta = r2 - 2. * r - l2_ + a2_;
-            if (time == TimeSystem::T)
+            if (time == TimeSystem::T) {
                 return (-2. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) +
                         (power2(r2 + l2_ + a2_) * sin2_theta - power2(a_ * sin2_theta - 2. * l_ * cos_theta) * Delta) * y[7]) /
                        ((r2 + power2(l_ + a_ * cos_theta)) * y[4]);
+            }
             // time == TimeSystem::TAU
             return (-2. * ((r + l2_) * a_ * sin2_theta + Delta * l_ * cos_theta) * y[4] +
                     (power2(r2 + l2_ + a2_) * sin2_theta - power2(a_ * sin2_theta - 2. * l_ * cos_theta) * Delta) * y[7]) /

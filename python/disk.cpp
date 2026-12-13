@@ -54,14 +54,16 @@ bool findEquatorialCrossing(Stepper &stepper, double lower_time, double lower_co
     for (std::size_t iteration = 0; iteration < CROSSING_BISECTION_STEPS; ++iteration) {
         const double middle_time = 0.5 * (lower_time + upper_time);
         stepper.calc_state(middle_time, crossing_state);
-        if (middle_time == lower_time || middle_time == upper_time)
+        if (middle_time == lower_time || middle_time == upper_time) {
             break;
+        }
         const double middle_coordinate = equatorialCoordinate(crossing_state);
-        if (!std::isfinite(middle_coordinate))
+        if (!std::isfinite(middle_coordinate)) {
             return false;
-        if (lower_coordinate * middle_coordinate <= 0.0)
+        }
+        if (lower_coordinate * middle_coordinate <= 0.0) {
             upper_time = middle_time;
-        else {
+        } else {
             lower_time = middle_time;
             lower_coordinate = middle_coordinate;
         }
@@ -76,21 +78,28 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
                                   double half_height, std::size_t width, std::size_t height, double inner_radius,
                                   double outer_radius, std::size_t maximum_crossings, double absolute_accuracy,
                                   double relative_accuracy) {
-    if (!std::isfinite(observer_radius) || observer_radius <= 2.0)
+    if (!std::isfinite(observer_radius) || observer_radius <= 2.0) {
         throw std::invalid_argument("observer_radius must be finite and greater than 2M");
-    if (!std::isfinite(observer_theta) || !std::isfinite(observer_iota))
+    }
+    if (!std::isfinite(observer_theta) || !std::isfinite(observer_iota)) {
         throw std::invalid_argument("observer angles must be finite");
-    if (!std::isfinite(half_width) || half_width <= 0.0 || !std::isfinite(half_height) || half_height <= 0.0)
+    }
+    if (!std::isfinite(half_width) || half_width <= 0.0 || !std::isfinite(half_height) || half_height <= 0.0) {
         throw std::invalid_argument("field half-extents must be finite and positive");
-    if (width <= 0 || height <= 0)
+    }
+    if (width <= 0 || height <= 0) {
         throw std::invalid_argument("image dimensions must be positive");
-    if (!std::isfinite(inner_radius) || !std::isfinite(outer_radius) || inner_radius <= 2.0 || inner_radius >= outer_radius)
+    }
+    if (!std::isfinite(inner_radius) || !std::isfinite(outer_radius) || inner_radius <= 2.0 || inner_radius >= outer_radius) {
         throw std::invalid_argument("disk radii must satisfy 2M < inner_radius < outer_radius");
-    if (maximum_crossings <= 0 || maximum_crossings > 255)
+    }
+    if (maximum_crossings <= 0 || maximum_crossings > 255) {
         throw std::invalid_argument("maximum_crossings must be between 1 and 255");
+    }
     if (!std::isfinite(absolute_accuracy) || absolute_accuracy <= 0.0 || !std::isfinite(relative_accuracy) ||
-        relative_accuracy <= 0.0)
+        relative_accuracy <= 0.0) {
         throw std::invalid_argument("integration accuracies must be finite and positive");
+    }
 
     const std::size_t pixel_count = width * height;
     const std::size_t crossing_count = pixel_count * maximum_crossings;
@@ -113,8 +122,9 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
     std::function<void(const ublas::bounded_vector<double, 8> &, ublas::bounded_vector<double, 8> &, double)>
         integration_system;
     if (int status = metric.getIntegrationSystem(integration_system, sbody::TimeSystem::T, sbody::DynamicalSystem::HAMILTONIAN);
-        status != sbody::StatusCode::SUCCESS)
+        status != sbody::StatusCode::SUCCESS) {
         throw std::runtime_error("failed to obtain the Schwarzschild Hamiltonian system");
+    }
 
     const double sin_theta = std::sin(observer_theta);
     const double observer_radius_squared = observer_radius * observer_radius;

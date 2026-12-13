@@ -109,8 +109,9 @@ class Metric {
     template <typename VecExp1, typename VecExp2>
     T dotProduct(const boost::numeric::ublas::bounded_vector<T, 8> &position, const VecExp1 &x, const VecExp2 &y,
                  bool include_time) const {
-        if (include_time)
+        if (include_time) {
             return dotProduct4D(position, x(0), x(1), x(2), x(3), y(0), y(1), y(2), y(3));
+        }
         return dotProduct3D(position, x(1), x(2), x(3), y(1), y(2), y(3));
     }
 

@@ -64,8 +64,9 @@ class File {
             save(data.data().begin(), data.size());
         } else {
             std::array<double, N> output;
-            for (std::size_t index = 0; index < data.size(); ++index)
+            for (std::size_t index = 0; index < data.size(); ++index) {
                 output[index] = static_cast<double>(data[index]);
+            }
             save(output.data(), data.size());
         }
     }

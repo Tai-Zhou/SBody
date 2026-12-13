@@ -77,8 +77,9 @@ using System = std::function<void(const State &, State &, double)>;
 System makeSystem(MotionMode motion, DynamicalSystem dynamics = DynamicalSystem::LAGRANGIAN) {
     System system;
     const Schwarzschild<double> metric;
-    if (metric.getIntegrationSystem(system, TimeSystem::T, dynamics, motion) != StatusCode::SUCCESS)
+    if (metric.getIntegrationSystem(system, TimeSystem::T, dynamics, motion) != StatusCode::SUCCESS) {
         throw std::runtime_error("Schwarzschild::getIntegrationSystem failed");
+    }
     return system;
 }
 
@@ -87,8 +88,9 @@ State makePhoton() {
     double photon_time;
     const Schwarzschild<double> metric;
     if (metric.initializePhoton(photon, photon_time, 0.1, 0.2, 6., 36., 1., std::sin(1.)) !=
-        StatusCode::SUCCESS)
+        StatusCode::SUCCESS) {
         throw std::runtime_error("Schwarzschild::initializePhoton failed");
+    }
     return photon;
 }
 
@@ -105,15 +107,19 @@ struct Drift {
 
     void operator()(const State &state, double) {
         const Invariants current = invariants(state);
-        if (check_normalization)
+        if (check_normalization) {
             normalization = std::max(normalization, std::abs(current.normalization - initial.normalization));
-        if (check_energy)
+        }
+        if (check_energy) {
             energy = std::max(energy, std::abs(current.energy - initial.energy));
-        if (check_angular_momentum)
+        }
+        if (check_angular_momentum) {
             angular_momentum = std::max(angular_momentum, std::abs(current.angular_momentum - initial.angular_momentum));
-        if (check_cylindrical_radius)
+        }
+        if (check_cylindrical_radius) {
             cylindrical_radius =
                 std::max(cylindrical_radius, std::abs(current.cylindrical_radius - initial.cylindrical_radius));
+        }
     }
 };
 
@@ -122,17 +128,22 @@ void integrateAndCheck(MotionMode motion, const State &initial, bool check_norma
     State state = initial;
     Drift drift{invariants(initial), check_normalization, check_energy, check_angular_momentum,
                 check_cylindrical_radius};
-    if (check_normalization)
+    if (check_normalization) {
         BOOST_REQUIRE_SMALL(drift.initial.normalization + 1., 1e-12);
+    }
     odeint::integrate_const(odeint::runge_kutta4<State>(), makeSystem(motion), state, 0., 0.2, 1e-3, drift);
-    if (check_normalization)
+    if (check_normalization) {
         BOOST_REQUIRE_LT(drift.normalization, MAX_DRIFT);
-    if (check_energy)
+    }
+    if (check_energy) {
         BOOST_REQUIRE_LT(drift.energy, MAX_DRIFT);
-    if (check_angular_momentum)
+    }
+    if (check_angular_momentum) {
         BOOST_REQUIRE_LT(drift.angular_momentum, MAX_DRIFT);
-    if (check_cylindrical_radius)
+    }
+    if (check_cylindrical_radius) {
         BOOST_REQUIRE_LT(drift.cylindrical_radius, MAX_DRIFT);
+    }
 }
 
 struct HamiltonianInvariants {
@@ -144,8 +155,9 @@ struct HamiltonianInvariants {
 
 HamiltonianInvariants hamiltonianInvariants(const Schwarzschild<double> &metric, const State &state) {
     State lagrangian = state;
-    if (metric.hamiltonianToLagrangian(lagrangian) != StatusCode::SUCCESS)
+    if (metric.hamiltonianToLagrangian(lagrangian) != StatusCode::SUCCESS) {
         throw std::runtime_error("Schwarzschild::hamiltonianToLagrangian failed");
+    }
     const double radius = lagrangian[1], angle = lagrangian[2], dlambda_dt = lagrangian[4];
     const double f = 1. - 2. / radius, sin_angle = std::sin(angle);
     const double null_condition =
@@ -244,8 +256,9 @@ BOOST_AUTO_TEST_CASE(TestHamiltonianMatchesLagrangian) {
                             makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN), hamiltonian, 0., 0.1,
                             1e-3);
     BOOST_REQUIRE_EQUAL(metric.hamiltonianToLagrangian(hamiltonian), StatusCode::SUCCESS);
-    for (int index = 0; index < 8; ++index)
+    for (int index = 0; index < 8; ++index) {
         BOOST_CHECK_SMALL(hamiltonian[index] - lagrangian[index], 1e-8);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(TestDomainGuards) {

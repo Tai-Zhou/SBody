@@ -34,15 +34,17 @@ void bindTraceModule(py::module_ &m);
 
 std::vector<real_t> convertFromNumpyDoubleArray(py::array_t<double> array) {
     std::vector<real_t> result(array.size());
-    for (std::size_t i = 0; i < array.size(); ++i)
+    for (std::size_t i = 0; i < array.size(); ++i) {
         result[i] = array.at(i);
+    }
     return result;
 }
 
 std::vector<uint8_t> convertFromNumpyBoolArray(py::array_t<bool> array) {
     std::vector<uint8_t> result(array.size());
-    for (std::size_t i = 0; i < array.size(); ++i)
+    for (std::size_t i = 0; i < array.size(); ++i) {
         result[i] = array.at(i) ? 1 : 0;
+    }
     return result;
 }
 
@@ -69,14 +71,16 @@ class NumpyTestClass {
     NumpyTestClass(py::array_t<double> data, std::array<std::vector<double>, 2> vec_data) {
         data_ = convertFromNumpyDoubleArray(data);
         for (auto &sub_vec : vec_data) {
-            for (auto i : sub_vec)
+            for (auto i : sub_vec) {
                 std::cout << i << " ";
+            }
             std::cout << std::endl;
         }
     };
     void print() {
-        for (auto i : data_)
+        for (auto i : data_) {
             std::cout << i << " ";
+        }
         std::cout << std::endl;
     }
 };

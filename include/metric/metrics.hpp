@@ -37,18 +37,19 @@ inline MetricType getMetricType(const std::string &name) {
     std::string lower_name;
     std::remove_copy(name.begin(), name.end(), std::back_inserter(lower_name), '-');
     std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), ::tolower);
-    if (lower_name == "postnewtonian")
+    if (lower_name == "postnewtonian") {
         return MetricType::POST_NEWTONIAN;
-    else if (lower_name == "schwarzschild")
+    } else if (lower_name == "schwarzschild") {
         return MetricType::SCHWARZSCHILD;
-    else if (lower_name == "reissnernordstrom")
+    } else if (lower_name == "reissnernordstrom") {
         return MetricType::REISSNER_NORDSTROM;
-    else if (lower_name == "kerr")
+    } else if (lower_name == "kerr") {
         return MetricType::KERR;
-    else if (lower_name == "kerrnewman")
+    } else if (lower_name == "kerrnewman") {
         return MetricType::KERR_NEWMAN;
-    else if (lower_name == "kerrtaubnut")
+    } else if (lower_name == "kerrtaubnut") {
         return MetricType::KERR_TAUB_NUT;
+    }
     // else if (lower_name == "hayward")
     //     return MetricType::Hayward;
     throw std::invalid_argument("Invalid metric name: " + name);

@@ -95,52 +95,52 @@ BOOST_AUTO_TEST_CASE(TestIsPole) {
 BOOST_AUTO_TEST_CASE(TestDotCross) {
     namespace ublas = boost::numeric::ublas;
     ublas::bounded_vector<double, 3> x, y, z;
-    x(0) = 1.;
-    x(1) = 0.;
-    x(2) = 0.;
-    y(0) = 0.;
-    y(1) = 1.;
-    y(2) = 0.;
-    z(0) = 0.;
-    z(1) = 0.;
-    z(2) = 1.;
+    x[0] = 1.;
+    x[1] = 0.;
+    x[2] = 0.;
+    y[0] = 0.;
+    y[1] = 1.;
+    y[2] = 0.;
+    z[0] = 0.;
+    z[1] = 0.;
+    z[2] = 1.;
     BOOST_CHECK_CLOSE_FRACTION(dotCross(x, y, z), 1., RELATIVE_TOLERANCE);
 
-    x(0) = 1.;
-    x(1) = 2.;
-    x(2) = 3.;
-    y(0) = 4.;
-    y(1) = 5.;
-    y(2) = 6.;
-    z(0) = 7.;
-    z(1) = 8.;
-    z(2) = 10.;
+    x[0] = 1.;
+    x[1] = 2.;
+    x[2] = 3.;
+    y[0] = 4.;
+    y[1] = 5.;
+    y[2] = 6.;
+    z[0] = 7.;
+    z[1] = 8.;
+    z[2] = 10.;
     BOOST_CHECK_CLOSE_FRACTION(dotCross(x, y, z), -3., RELATIVE_TOLERANCE);
 }
 
 BOOST_AUTO_TEST_CASE(TestTriangleArea) {
     namespace ublas = boost::numeric::ublas;
     ublas::bounded_vector<double, 3> x, y, z;
-    x(0) = 0.;
-    x(1) = 0.;
-    x(2) = 0.;
-    y(0) = 1.;
-    y(1) = 0.;
-    y(2) = 0.;
-    z(0) = 0.;
-    z(1) = 1.;
-    z(2) = 0.;
+    x[0] = 0.;
+    x[1] = 0.;
+    x[2] = 0.;
+    y[0] = 1.;
+    y[1] = 0.;
+    y[2] = 0.;
+    z[0] = 0.;
+    z[1] = 1.;
+    z[2] = 0.;
     BOOST_CHECK_CLOSE_FRACTION(triangleArea(x, y, z), 0.5, RELATIVE_TOLERANCE);
 
-    x(0) = 0.;
-    x(1) = 0.;
-    x(2) = 0.;
-    y(0) = 3.;
-    y(1) = 0.;
-    y(2) = 0.;
-    z(0) = 0.;
-    z(1) = 4.;
-    z(2) = 0.;
+    x[0] = 0.;
+    x[1] = 0.;
+    x[2] = 0.;
+    y[0] = 3.;
+    y[1] = 0.;
+    y[2] = 0.;
+    z[0] = 0.;
+    z[1] = 4.;
+    z[2] = 0.;
     BOOST_CHECK_CLOSE_FRACTION(triangleArea(x, y, z), 6., RELATIVE_TOLERANCE);
 }
 
@@ -182,8 +182,9 @@ BOOST_AUTO_TEST_CASE(TestCartesianSphericalRoundTrip) {
     cartesian[7] = 0.5;
     cartesianToSpherical(cartesian, spherical);
     sphericalToCartesian(spherical, restored);
-    for (size_t i = 0; i < 8; ++i)
+    for (size_t i = 0; i < 8; ++i) {
         BOOST_CHECK_CLOSE_FRACTION(restored[i], cartesian[i], RELATIVE_TOLERANCE);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(TestModBy2Pi) {

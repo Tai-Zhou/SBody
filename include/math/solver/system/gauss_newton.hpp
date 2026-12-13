@@ -28,7 +28,7 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
     boost::numeric::ublas::bounded_vector<T, N> f_trial_;
     boost::numeric::ublas::bounded_vector<T, N> gradient_;
     boost::numeric::ublas::bounded_matrix<T, N, N> jacobian_;
-    boost::numeric::ublas::bounded_matrix<T, N, N> B_;
+    boost::numeric::ublas::bounded_matrix<T, N, N> B_; // NOLINT
     boost::numeric::ublas::permutation_matrix<std::size_t> permutation_;
 
   public:

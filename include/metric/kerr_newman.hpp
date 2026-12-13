@@ -44,8 +44,9 @@ class KerrNewman : public Metric<T> {
         using std::cos, std::sin;
         const T r = position[1], r2 = r * r, Delta = r2 - 2. * r + a2_ + r_Q2_, rho2 = r2 + a2_ * power2(cos(position[2])),
                 sin2_theta = power2(sin(position[2]));
-        if (rho2 == 0. || Delta == 0.)
+        if (rho2 == 0. || Delta == 0.) {
             return StatusCode::DIVISION_BY_ZERO;
+        }
         const T r_rho_2 = (2. * r - r_Q2_) / rho2;
         metric.clear();
         metric(0, 0) = -(1. - r_rho_2);

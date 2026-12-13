@@ -39,8 +39,9 @@ py::array_t<double> kerrCoverage(double spin, double theta) {
     if (isfinite(result.data()[0])) {
         return py::array_t<double>();
     }
-    for (int i = 0; i < 201; ++i)
+    for (int i = 0; i < 201; ++i) {
         u[i] = 1. / (7.3090991130925094 - 0.01 * i);
+    }
     int offset = 4 * 201;
     int offset_0 = 0;
     int offset_1 = 201;
@@ -75,8 +76,9 @@ py::array_t<double> kerrRingShape(const py::array_t<double> r, double R, double 
     if (isfinite(result.data()[0])) {
         return py::array_t<double>();
     }
-    for (int i = 0; i < N; ++i)
+    for (int i = 0; i < N; ++i) {
         u[i] = 1. / r.at(i);
+    }
     int offset = 4 * N;
     int offset_0 = 0;
     int offset_1 = N;

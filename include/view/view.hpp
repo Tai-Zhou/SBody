@@ -14,7 +14,6 @@
 #include <cmath>
 #include <functional>
 #include <limits>
-#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
@@ -196,8 +195,9 @@ class View {
         }
         if (status == StatusCode::SUCCESS) {
             status = photonInformation(position, object_time, record, photon, photon_time, alpha, beta);
-            if (status != StatusCode::SUCCESS)
+            if (status != StatusCode::SUCCESS) {
                 return status;
+            }
             return calculate_magnification ? magnification(position, object_time, record[4], photon, record[2])
                                            : StatusCode::SUCCESS;
         }
@@ -225,7 +225,7 @@ class View {
         ublas::bounded_vector<T, 2> alpha_beta_initial_value;
         if (cos_observer_object == -1.) {
             infra_context.logger_.warning("Object behind black hole, cos(theta) = {}\n", formatScalar(cos_observer_object, 6));
-            alpha_beta_initial_value(0) = 2. * sqrt(r_object);
+            alpha_beta_initial_value[0] = 2. * sqrt(r_object);
         } else { // initial guessing
             T effective_radius;
             if (theta_observer_object < boost::math::constants::half_pi<T>()) {
@@ -239,8 +239,8 @@ class View {
                     (boost::math::constants::half_pi<T>() * r_object - 3. * cos_observer_object) /
                         (boost::math::constants::pi<T>() - theta_observer_object - sin_observer_object * cos_observer_object);
             }
-            alpha_beta_initial_value(0) = effective_radius * alpha_coefficient;
-            alpha_beta_initial_value(1) = effective_radius * beta_coefficient;
+            alpha_beta_initial_value[0] = effective_radius * alpha_coefficient;
+            alpha_beta_initial_value[1] = effective_radius * beta_coefficient;
         }
         TraceParameters trace_parameters(metric_, photon_time, r_, r2_, theta_, sin_theta_, cos_theta_, position[1],
                                          sin_theta_object, cos_theta_object, sin_phi_object, cos_phi_object, t_final_,
@@ -274,8 +274,8 @@ class View {
         // 	alpha = alpha_beta_rotation_solver.Root()(0);
         // 	beta = alpha_beta_rotation_solver.Root()(1);
         // }
-        alpha = alpha_beta_solver.root()(0);
-        beta = alpha_beta_solver.root()(1);
+        alpha = alpha_beta_solver.root()[0];
+        beta = alpha_beta_solver.root()[1];
         if (!trace_parameters.photon_hit_valid_) {
             return StatusCode::NUMERIC_ERROR;
         }
@@ -376,9 +376,10 @@ class View {
                             TraceParameters<T> &params) {
         using std::abs, std::cos, std::isfinite, std::sin;
         // [RYT-03] formulas/ryt/ray.py
-        T alpha = alpha_beta(0), beta = alpha_beta(1);
-        if (!isfinite(alpha) || !isfinite(beta))
+        T alpha = alpha_beta[0], beta = alpha_beta[1];
+        if (!isfinite(alpha) || !isfinite(beta)) {
             return StatusCode::NUMERIC_ERROR;
+        }
         params.photon_hit_valid_ = false;
         T photon_time;
         boost::numeric::ublas::bounded_vector<T, 8> integration_photon;
@@ -442,9 +443,9 @@ class View {
                     return status;
                 }
                 params.photon_hit_valid_ = true;
-                delta_apparent_alpha_beta(0) =
+                delta_apparent_alpha_beta[0] =
                     params.y_obj_ - photon_hit_state[1] * sinTheta(photon_hit_state[2]) * sin(photon_hit_state[3]);
-                delta_apparent_alpha_beta(1) =
+                delta_apparent_alpha_beta[1] =
                     (params.z_obj_ - photon_hit_state[1] * cosTheta(photon_hit_state[2])) * params.sin_theta_obs_ -
                     (params.x_obj_ - photon_hit_state[1] * sinTheta(photon_hit_state[2]) * cos(photon_hit_state[3])) *
                         params.cos_theta_obs_;
@@ -452,12 +453,12 @@ class View {
             }
             // photon fall into the BH
             if (abs(photon_state[5]) * boost::math::tools::root_epsilon<T>() > 1.) {
-                delta_apparent_alpha_beta(0) = 1.1;
+                delta_apparent_alpha_beta[0] = 1.1;
                 return StatusCode::SCALING_REQUIRED;
             }
 #ifdef SBODY_RELEASE
             if (std::chrono::steady_clock::now() - wall_clock_start_time > std::chrono::milliseconds(100)) {
-                delta_apparent_alpha_beta(0) = 1.1;
+                delta_apparent_alpha_beta[0] = 1.1;
                 return StatusCode::COMPUTATION_TIMEOUT;
             }
 #endif
@@ -466,7 +467,7 @@ class View {
             denseStepperMapTheta(integration_stepper, photon_last_theta);
         }
         // photon failed to hit the plane, the impact params need to be larger
-        delta_apparent_alpha_beta(0) = 1.01;
+        delta_apparent_alpha_beta[0] = 1.01;
         return step_count >= MAX_PATH_STEPS ? StatusCode::MAX_ITERATIONS_EXCEEDED : StatusCode::SCALING_REQUIRED;
     }
 
@@ -477,18 +478,20 @@ class View {
         using std::isfinite;
         boost::numeric::ublas::bounded_vector<T, 8> initial_photon;
         T initial_photon_time;
-        if (int status = initializePhoton(initial_photon, initial_photon_time, alpha, beta); status != StatusCode::SUCCESS)
+        if (int status = initializePhoton(initial_photon, initial_photon_time, alpha, beta); status != StatusCode::SUCCESS) {
             return status;
+        }
         const T observer_photon_energy = metric_.photonEnergy(position_, initial_photon, TimeSystem::T, TimeSystem::T);
         const T emitted_energy = metric_.photonEnergy(position, photon, object_time, TimeSystem::T);
         if (!isfinite(observer_photon_energy) || observer_photon_energy <= 0. || !isfinite(emitted_energy) ||
-            emitted_energy <= 0.)
+            emitted_energy <= 0.) {
             return StatusCode::NUMERIC_ERROR;
-        record(0) = alpha * cos_iota_ - beta * sin_iota_;    // alpha
-        record(1) = beta * cos_iota_ + alpha * sin_iota_;    // beta
-        record(2) = observer_photon_energy / emitted_energy; // Doppler factor g
-        record(3) = photon_time;                             // lookback time
-        record(4) = std::numeric_limits<T>::quiet_NaN();     // magnification is optional
+        }
+        record[0] = alpha * cos_iota_ - beta * sin_iota_;    // alpha
+        record[1] = beta * cos_iota_ + alpha * sin_iota_;    // beta
+        record[2] = observer_photon_energy / emitted_energy; // Doppler factor g
+        record[3] = photon_time;                             // lookback time
+        record[4] = std::numeric_limits<T>::quiet_NaN();     // magnification is optional
         return StatusCode::SUCCESS;
     }
 
@@ -522,9 +525,9 @@ class View {
         ublas::bounded_matrix<T, 4, 4> coordinate_gmunu =
             ublas::prod(coordinate, gmunu); // object local inertial coordinate frame
         std::copy(photon.begin() + 5, photon.end(), photon_transform.begin() + 1);
-        photon_transform(0) = 1.;
+        photon_transform[0] = 1.;
         photon_in_object_frame_cartesian = ublas::prod(coordinate_gmunu, photon_transform);
-        photon_in_object_frame_cartesian /= T{-photon_in_object_frame_cartesian(0)};
+        photon_in_object_frame_cartesian /= T{-photon_in_object_frame_cartesian[0]};
         cartesianToSpherical(photon_in_object_frame_cartesian, photon_in_object_frame_spherical);
 #ifndef SBODY_RELEASE
         ublas::bounded_matrix<T, 4, 4> coordinate_static;       // object local static frame (only dt/d\tau != 0)
@@ -540,8 +543,8 @@ class View {
         // gsl_blas_dgemv(CblasNoTrans, 1., coordinate_static_gmunu, photon_transform, 0., photon_in_static_frame_cartesian);
         // local_redshift should equal to sqrt(EPSILON_POLYGON_AREA / cone_local_solid_angle),
         // the main error comes from the calculation of the cone_local_solid_angle, due to the limited SAMPLE_NUMBER.
-        const T local_redshift = photon_in_object_frame_cartesian(0) / photon_in_static_frame_cartesian(0);
-        photon_in_static_frame_cartesian /= T{photon_in_static_frame_cartesian(0)};
+        const T local_redshift = photon_in_object_frame_cartesian[0] / photon_in_static_frame_cartesian[0];
+        photon_in_static_frame_cartesian /= T{photon_in_static_frame_cartesian[0]};
 #endif
         ublas::bounded_vector<T, 8> forward_photon = photon;
         ublas::bounded_vector<T, 3> cone_record[SAMPLE_NUMBER], local_cone_record[SAMPLE_NUMBER], center_photon_velocity;
@@ -683,73 +686,5 @@ class View {
         }
         return record.close();
     }
-
-    // int OmegaTest(std::optional<ProgressBar> &bars = std::nullopt) {
-    // 	boost::numeric::odeint::controlled_runge_kutta<boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T,
-    // 8>>> integration_stepper; 	T position_[8] = {0., 3., M_PI_4, 0., 0., 0., 0., 0.};
-    // 	metric_->NormalizeTimelikeGeodesic(position_);
-    // 	gsl_matrix *coordinate = gsl_matrix_alloc(4, 4), *gmunu_gsl = gsl_matrix_alloc(4, 4), *coordinate_gmunu =
-    // gsl_matrix_alloc(4, 4); 	gsl_permutation *perm = gsl_permutation_alloc(4); 	metric_->MetricTensor(position_,
-    // gmunu_gsl); 	gsl_matrix_set_zero(coordinate); 	gsl_matrix_set(coordinate, 0, 0, std::sqrt(-1. /
-    // gmunu_gsl->data[0])); 	gsl_matrix_set(coordinate, 1, 1, std::sqrt(1. / gmunu_gsl->data[5]));
-    // gsl_matrix_set(coordinate, 2, 2, std::sqrt(1. / gmunu_gsl->data[10])); 	gsl_matrix_set(coordinate, 3, 3, std::sqrt(1. /
-    // gmunu_gsl->data[15])); 	gsl_matrix_set_zero(coordinate_gmunu); 	gsl_blas_dsymm(CblasRight, CblasUpper, 1., gmunu_gsl,
-    // coordinate, 0., coordinate_gmunu); 	int signum; 	gsl_linalg_LU_decomp(coordinate_gmunu, perm, &signum); 	T
-    // rec[100][3], center_photon[3]; 	T photon_obs_time, area, h, time_limit = 0.; 	boost::numeric::ublas::bounded_vector<T,
-    // 8> photon; 	gsl_vector_view ph_view = gsl_vector_view_array(photon.data() + 4, 4); 	NumPy
-    // cone_record("Omega_record", {1.}); 	bars.value()[0].set_option(indicators::option::MaxProgress(90)); 	for (T
-    // angle = 90; angle > 0; angle -= 1) { 		const T sina = std::sin(angle * DEG_IN_RAD),
-    // cosa = std::cos(angle * DEG_IN_RAD); 		copy(position_, position_ + 4,
-    // photon.data()); photon(4) = 1.; photon(5) = sina; 		photon(6) = cosa; 		photon(7) = 0.;
-    // gsl_linalg_LU_svx(coordinate_gmunu, perm, &ph_view.vector); 		metric_->NormalizeNullGeodesic(photon);
-    // if (photon(5) < 0) { 			photon(5) = -photon(5); 			photon(6) = -photon(6);
-    // photon(7) = -photon(7);
-    // 		}
-    // 		metric_->LagrangianToHamiltonian(photon);
-    // 		photon_obs_time = 0;
-    // 		h = 1.;
-    // 		int status = 0;
-    // 		boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(integration_system_), photon,
-    // time_limit, -t_final_, 1.0); 		metric_->HamiltonianToLagrangian(photon); 		const T sin_theta
-    // =sinTheta(photon[2]), cos_theta =cosTheta(photon[2]), sin_phi = std::sin(photon[3]), cos_phi = std::cos(photon[3]);
-    // center_photon[0] = photon[5] * sin_theta * cos_phi + photon[1] * (cos_theta * cos_phi * photon[6] - sin_theta * sin_phi *
-    // photon[7]); 		center_photon[1] = photon[5] * sin_theta * sin_phi + photon[1] * (cos_theta * sin_phi *
-    // photon[6] + sin_theta * cos_phi * photon[7]); 		center_photon[2] = photon[5] * cos_theta - photon[1] * sin_theta
-    // * photon[6]; 		const T vph_norm = Norm(center_photon); 		for (int j = 0; j < 3; ++j)
-    // center_photon[j] /= vph_norm; 		for (int i = 0; i < 100; ++i) { 			const T angle_i = i *
-    // ANGLE_INTERVAL, sinai = std::sin(angle_i), cosai = std::cos(angle_i); 			copy(position_, position_ + 4,
-    // photon.begin()); 			photon[4] = 1.; 			photon[5] = sina - SIN_EPSILON * cosai *
-    // cosa; 			photon[6] = cosa + SIN_EPSILON * cosai * sina; 			photon[7] = SIN_EPSILON * sinai;
-    // gsl_linalg_LU_svx(coordinate_gmunu, perm, &ph_view.vector); 			metric_->NormalizeNullGeodesic(photon);
-    // if (photon[5] < 0) { 				photon[5] = -photon[5]; 				photon[6] =
-    // -photon[6]; 				photon[7] = -photon[7];
-    // 			}
-    // 			metric_->LagrangianToHamiltonian(photon);
-    // 			photon_obs_time = 0;
-    // 			h = 1.;
-    // 			status = 0;
-    // 			boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(integration_system_), photon,
-    // photon_obs_time, time_limit, 1.0); 			metric_->HamiltonianToLagrangian(photon);
-    // const T sin_theta =sinTheta(photon[2]), cos_theta =cosTheta(photon[2]), sin_phi = std::sin(photon[3]), cos_phi =
-    // std::cos(photon[3]); 			rec[i][0] = photon[5] * sin_theta * cos_phi + photon[1] * (cos_theta * cos_phi *
-    // photon[6] - sin_theta * sin_phi * photon[7]); 			rec[i][1] = photon[5] * sin_theta * sin_phi + photon[1]
-    // * (cos_theta * sin_phi * photon[6] + sin_theta * cos_phi * photon[7]); 			rec[i][2] = photon[5] *
-    // cos_theta - photon[1] * sin_theta * photon[6]; 			const T vph_norm = Norm(rec[i]);
-    // for (int j = 0; j < 3; ++j) 				rec[i][j] /= vph_norm;
-    // 		}
-    // 		area = DotCross(center_photon, rec[0], rec[99]);
-    // 		for (int i = 1; i < SAMPLE_NUMBER; ++i)
-    // 			area += DotCross(center_photon, rec[i], rec[i - 1]);
-    // 		if (angle == 13) {
-    // 			NumPy cone_record("cone_record13", {3});
-    // 			cone_record.Save(center_photon, 3);
-    // 			for (int i = 0; i < SAMPLE_NUMBER; ++i)
-    // 				cone_record.Save(rec[i], 3);
-    // 		}
-    // 		cone_record.Save({std::abs(area) / (boost::math::constants::two_pi<T>() * boost::math::tools::epsilon<T>())});
-    // 		bars.value()[0].tick();
-    // 	}
-    // 	return StatusCode::SUCCESS;
-    // }
 };
 } // namespace sbody

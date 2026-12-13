@@ -23,7 +23,7 @@ namespace sbody {
 template <typename T>
 class PostNewtonian : public Metric<T> {
   protected:
-    const int PN_;
+    const int PN_; // NOLINT
 
   public:
     PostNewtonian(int PN) : PN_(PN) {};
@@ -38,7 +38,7 @@ class PostNewtonian : public Metric<T> {
         metric.clear();
         metric(0, 0) = -1.;
         metric(1, 1) = 1.;
-        metric(2, 2) = position(1) * position(1);
+        metric(2, 2) = position[1] * position[1];
         metric(3, 3) = power2(position[1] * sinTheta(position[2]));
         return StatusCode::SUCCESS;
     }
@@ -52,9 +52,10 @@ class PostNewtonian : public Metric<T> {
     }
     T distanceSquare(const boost::numeric::ublas::bounded_vector<T, 8> &x, const boost::numeric::ublas::bounded_vector<T, 8> &y,
                      bool include_time) const override {
-        if (include_time)
+        if (include_time) {
             return -power2(x[0] - y[0]) + power2(x[1] - y[1]) + power2(x[1] * (x[2] - y[2])) +
                    power2(x[1] * sinTheta(x[2]) * (x[3] - y[3]));
+        }
         return power2(x[1] - y[1]) + power2(x[1] * (x[2] - y[2])) + power2(x[1] * sinTheta(x[2]) * (x[3] - y[3]));
     }
     int lagrangianToHamiltonian([[maybe_unused]] boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
@@ -96,13 +97,16 @@ class PostNewtonian : public Metric<T> {
                     v8 = power2(v4);
             const T rdot = y[5], rdot2 = power2(rdot);
             T E = 0.5 * v2 - r_1;
-            if (PN_ & 1)
+            if (PN_ & 1) {
                 E += 0.5 * r_2 + 0.375 * v4 + 1.5 * r_1 * v2;
-            if (PN_ & 2)
+            }
+            if (PN_ & 2) {
                 E += -0.5 * r_3 + 0.3125 * v6 + 1.75 * r_2 * v2 + 0.5 * r_2 * rdot2 + 2.625 * r_1 * v4;
-            if (PN_ & 8)
+            }
+            if (PN_ & 8) {
                 E += 0.375 * r_4 + 1.25 * r_3 * v2 + 1.5 * r_3 * rdot2 + 0.2734375 * v8 + 8.4375 * r_2 * v4 +
                      0.75 * r_2 * v2 * rdot2 + 3.4375 * r_1 * v6;
+            }
             return E;
         }
         throw std::invalid_argument(
@@ -117,12 +121,15 @@ class PostNewtonian : public Metric<T> {
             const T v2 = power2(y[5]) + v_tan2, v4 = power2(v2), v6 = v2 * v4;
             const T rdot = y[5], rdot2 = power2(rdot);
             T eff = 1.;
-            if (PN_ & 1)
+            if (PN_ & 1) {
                 eff += 3. * r_1 + 0.5 * v2;
-            if (PN_ & 2)
+            }
+            if (PN_ & 2) {
                 eff += 3.5 * r_2 + 0.375 * v4 + 3.5 * r_1 * v2;
-            if (PN_ & 8)
+            }
+            if (PN_ & 8) {
                 eff += 2.5 * r_3 + 0.3125 * v6 + 11.25 * r_2 * v2 + 0.5 * r_2 * rdot2 + 4.125 * r_1 * v4;
+            }
             return y[1] * sqrt(v_tan2) * eff;
         }
         throw std::invalid_argument(
@@ -177,8 +184,9 @@ class PostNewtonian : public Metric<T> {
                                                 boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
-        if (dynamics == DynamicalSystem::HAMILTONIAN)
+        if (dynamics == DynamicalSystem::HAMILTONIAN) {
             return StatusCode::NOT_IMPLEMENTED;
+        }
         if (time != TimeSystem::T || dynamics != DynamicalSystem::LAGRANGIAN || motion != MotionMode::GEODESIC) {
             throw std::logic_error("PostNewtonian::getIntegrationSystem() invaild");
         }
@@ -217,7 +225,7 @@ class PostNewtonian : public Metric<T> {
 template <typename T>
 class PN1 : public PostNewtonian<T> {
   protected:
-    const T PN1_;
+    const T PN1_; // NOLINT
 
   public:
     PN1(T fSP) : PostNewtonian<T>(1), PN1_(fSP) {};
@@ -226,8 +234,9 @@ class PN1 : public PostNewtonian<T> {
                                                 boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
-        if (dynamics == DynamicalSystem::HAMILTONIAN)
+        if (dynamics == DynamicalSystem::HAMILTONIAN) {
             return StatusCode::NOT_IMPLEMENTED;
+        }
         if (time != TimeSystem::T || dynamics != DynamicalSystem::LAGRANGIAN || motion != MotionMode::GEODESIC) {
             throw std::logic_error("PN1::getIntegrationSystem() invaild");
         }

@@ -22,10 +22,12 @@ class NovikovThorneDisk : public Disk<T> {
         : Disk(metric, metric.innermostCircularOrbitRadius().first, outer_radius) {}
     int hit(const boost::numeric::ublas::bounded_vector<T, 8> &current,
             const boost::numeric::ublas::bounded_vector<T, 8> &last) {
-        if (!OppositeSign(current[2], last[2]))
+        if (!OppositeSign(current[2], last[2])) {
             return StatusCode::SUCCESS;
-        if (std::abs(current[2]) < boost::math::constants::third_pi<T>())
+        }
+        if (std::abs(current[2]) < boost::math::constants::third_pi<T>()) {
             return StatusCode::SUCCESS;
+        }
         return StatusCode::FAILURE;
     }
 };

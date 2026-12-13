@@ -43,11 +43,13 @@ py::array_t<double> fastTrace(const double r_observer, const double theta_observ
     if (int status = Schwarzschild<double>().fastTrace(r_observer, theta_observer, sin_theta_observer, cos_theta_observer,
                                                        r_target, theta_target, phi_target, target, alpha, beta, photon,
                                                        photon_time, TRACE_ABS_ACC, TRACE_REL_ACC, infra_context);
-        status != StatusCode::SUCCESS)
+        status != StatusCode::SUCCESS) {
         return py::array_t<double>();
+    }
     std::vector<double> result(11);
-    for (std::size_t index = 0; index < 8; ++index)
+    for (std::size_t index = 0; index < 8; ++index) {
         result[index] = photon[index];
+    }
     result[8] = photon_time;
     result[9] = alpha;
     result[10] = beta;
@@ -59,29 +61,34 @@ std::tuple<py::array_t<double>, py::array_t<double>, int>
 tracePhotonPath(const double r_observer, const double theta_observer, const double iota,
                 const py::array_t<double, py::array::c_style> target_photon, const double propagation_time,
                 const double absolute_accuracy, const double relative_accuracy) {
-    if (target_photon.ndim() != 1 || target_photon.size() != 8)
+    if (target_photon.ndim() != 1 || target_photon.size() != 8) {
         return {py::array_t<double>(), py::array_t<double>(), StatusCode::INVALID_ARGUMENT};
+    }
 
     ublas::bounded_vector<double, 8> photon;
-    for (std::size_t index = 0; index < 8; ++index)
+    for (std::size_t index = 0; index < 8; ++index) {
         photon[index] = target_photon.at(index);
+    }
 
     Schwarzschild<double> metric;
     View<double> view(metric, r_observer, theta_observer, iota);
     std::vector<PhotonPathPoint<double>> points;
     if (int status = view.photonPath(photon, propagation_time, absolute_accuracy, relative_accuracy, points);
-        status != StatusCode::SUCCESS)
+        status != StatusCode::SUCCESS) {
         return {py::array_t<double>(), py::array_t<double>(), status};
+    }
 
     const std::size_t point_count = points.size();
     std::vector<double> coordinate_data(point_count * 4UL);
     std::vector<double> state_data(point_count * 8UL);
     for (std::size_t point_index = 0; point_index < point_count; ++point_index) {
         coordinate_data[4UL * point_index] = points[point_index].coordinate_time_;
-        for (std::size_t coordinate_index = 0; coordinate_index < 3; ++coordinate_index)
+        for (std::size_t coordinate_index = 0; coordinate_index < 3; ++coordinate_index) {
             coordinate_data[4UL * point_index + coordinate_index + 1] = points[point_index].photon_[coordinate_index + 1];
-        for (std::size_t state_index = 0; state_index < 8; ++state_index)
+        }
+        for (std::size_t state_index = 0; state_index < 8; ++state_index) {
             state_data[8UL * point_index + state_index] = points[point_index].photon_[state_index];
+        }
     }
     py::array::ShapeContainer coordinate_shape({static_cast<py::ssize_t>(point_count), 4});
     py::array::ShapeContainer state_shape({static_cast<py::ssize_t>(point_count), 8});
@@ -93,8 +100,9 @@ tracePhotonPath(const double r_observer, const double theta_observer, const doub
 std::tuple<double, int> photonEnergy(const py::array_t<double, py::array::c_style> object_position,
                                      const py::array_t<double, py::array::c_style> photon_position) {
     if (object_position.ndim() != 1 || object_position.size() != 8 || photon_position.ndim() != 1 ||
-        photon_position.size() != 8)
+        photon_position.size() != 8) {
         return {std::numeric_limits<double>::quiet_NaN(), StatusCode::INVALID_ARGUMENT};
+    }
 
     ublas::bounded_vector<double, 8> object;
     ublas::bounded_vector<double, 8> photon;

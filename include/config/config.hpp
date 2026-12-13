@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "math/precision.hpp"
 #include "metric/metrics.hpp"
 
 namespace sbody {

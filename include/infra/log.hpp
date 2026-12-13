@@ -59,36 +59,41 @@ class Logger {
     }
     template <typename... T>
     void trace(std::format_string<T...> format, T &&...args) const {
-        if (log_level_ > LogLevel::TRACE || std_out_ == nullptr)
+        if (log_level_ > LogLevel::TRACE || std_out_ == nullptr) {
             return;
+        }
         const std::string message = std::format(format, std::forward<T>(args)...);
         std::println(std_err_, "\033[100m[TRACE]\033[0m {}", message);
     }
     template <typename... T>
     void debug(std::format_string<T...> format, T &&...args) const {
-        if (log_level_ > LogLevel::DEBUG || std_out_ == nullptr)
+        if (log_level_ > LogLevel::DEBUG || std_out_ == nullptr) {
             return;
+        }
         const std::string message = std::format(format, std::forward<T>(args)...);
         std::println(std_err_, "\033[102m[DEBUG]\033[0m {}", message);
     }
     template <typename... T>
     void info(std::format_string<T...> format, T &&...args) const {
-        if (log_level_ > LogLevel::INFO || std_out_ == nullptr)
+        if (log_level_ > LogLevel::INFO || std_out_ == nullptr) {
             return;
+        }
         const std::string message = std::format(format, std::forward<T>(args)...);
         std::println(std_err_, "\033[104m[INFO]\033[0m {}", message);
     }
     template <typename... T>
     void warning(std::format_string<T...> format, T &&...args) const {
-        if (log_level_ > LogLevel::WARNING || std_err_ == nullptr)
+        if (log_level_ > LogLevel::WARNING || std_err_ == nullptr) {
             return;
+        }
         const std::string message = std::format(format, std::forward<T>(args)...);
         std::println(std_err_, "\033[103m[WARN]\033[0m {}", message);
     }
     template <typename... T>
     void error(std::format_string<T...> format, T &&...args) const {
-        if (log_level_ > LogLevel::ERROR || std_err_ == nullptr)
+        if (log_level_ > LogLevel::ERROR || std_err_ == nullptr) {
             return;
+        }
         const std::string message = std::format(format, std::forward<T>(args)...);
         std::println(std_err_, "\033[101m[ERROR]\033[0m {}", message);
     }

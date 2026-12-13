@@ -17,7 +17,6 @@
 #include <boost/math/constants/constants.hpp>
 #include <boost/numeric/ublas/vector.hpp>
 
-#include "math/precision.hpp"
 #include "math/scalar.hpp"
 
 namespace sbody {
@@ -26,22 +25,22 @@ enum class Axis { X, Y, Z };
 // [UNT-02] formulas/unt/unt.py
 /// Minute of arc, in unit of rad
 template <typename T>
-constexpr T min_in_rad() {
+constexpr T min() {
     return boost::math::constants::degree<T>() / 60;
 }
 /// Second of arc, in unit of rad
 template <typename T>
-constexpr T sec_in_rad() {
+constexpr T sec() {
     return boost::math::constants::degree<T>() / 3600;
 }
 /// Millisecond of arc, in unit of rad
 template <typename T>
-constexpr T mas_in_rad() {
+constexpr T mas() {
     return boost::math::constants::degree<T>() / 3600'000;
 }
 /// Microsecond of arc, in unit of rad
 template <typename T>
-constexpr T uas_in_rad() {
+constexpr T uas() {
     return boost::math::constants::degree<T>() / 3600'000'000;
 }
 
@@ -191,19 +190,19 @@ void rotateAroundAxis(boost::numeric::ublas::bounded_vector<T, 8> &x, bool rotat
     const std::size_t offset = rotate_velocity ? 5 : 1;
     switch (axis) {
     case Axis::X:
-        angle = x(offset + 1) * cos_angle - x(offset + 2) * sin_angle;
-        x(offset + 2) = x(offset + 1) * sin_angle + x(offset + 2) * cos_angle;
-        x(offset + 1) = angle;
+        angle = x[offset + 1] * cos_angle - x[offset + 2] * sin_angle;
+        x[offset + 2] = x[offset + 1] * sin_angle + x[offset + 2] * cos_angle;
+        x[offset + 1] = angle;
         return;
     case Axis::Y:
-        angle = x(offset + 2) * cos_angle - x(offset) * sin_angle;
-        x(offset) = x(offset + 2) * sin_angle + x(offset) * cos_angle;
-        x(offset + 2) = angle;
+        angle = x[offset + 2] * cos_angle - x[offset] * sin_angle;
+        x[offset] = x[offset + 2] * sin_angle + x[offset] * cos_angle;
+        x[offset + 2] = angle;
         return;
     case Axis::Z:
-        angle = x(offset) * cos_angle - x(offset + 1) * sin_angle;
-        x(offset + 1) = x(offset) * sin_angle + x(offset + 1) * cos_angle;
-        x(offset) = angle;
+        angle = x[offset] * cos_angle - x[offset + 1] * sin_angle;
+        x[offset + 1] = x[offset] * sin_angle + x[offset + 1] * cos_angle;
+        x[offset] = angle;
         return;
     }
 }
@@ -220,14 +219,14 @@ template <typename T>
 void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 4> &cartesian,
                           boost::numeric::ublas::bounded_vector<T, 4> &spherical) {
     using std::atan2, std::hypot;
-    const T r_xy = hypot(cartesian(1), cartesian(2));
-    if (spherical(1) = hypot(r_xy, cartesian(3)); spherical(1) == 0.) {
+    const T r_xy = hypot(cartesian[1], cartesian[2]);
+    if (spherical[1] = hypot(r_xy, cartesian[3]); spherical[1] == 0.) {
         throw std::domain_error(
             std::format("{}#{} {}: Cartesian coordinates (0, 0, 0) is not allowed.", __FILE__, __LINE__, __func__));
     }
-    spherical(0) = cartesian(0);
-    spherical(2) = atan2(r_xy, cartesian(3));
-    spherical(3) = atan2(cartesian(2), cartesian(1));
+    spherical[0] = cartesian[0];
+    spherical[2] = atan2(r_xy, cartesian[3]);
+    spherical[3] = atan2(cartesian[2], cartesian[1]);
 }
 
 /**
@@ -242,8 +241,8 @@ template <typename T>
 void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 8> &cartesian,
                           boost::numeric::ublas::bounded_vector<T, 8> &spherical) {
     using std::atan2, std::copysign, std::hypot;
-    const T r_xy = hypot(cartesian(1), cartesian(2));
-    if (spherical[1] = hypot(r_xy, cartesian(3)); spherical[1] == 0.) {
+    const T r_xy = hypot(cartesian[1], cartesian[2]);
+    if (spherical[1] = hypot(r_xy, cartesian[3]); spherical[1] == 0.) {
         throw std::domain_error(
             std::format("{}#{} {}: Cartesian coordinates (0, 0, 0) is not allowed.", __FILE__, __LINE__, __func__));
     }
@@ -254,7 +253,7 @@ void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 8> &car
     spherical[5] = std::inner_product(cartesian.begin() + 1, cartesian.begin() + 4, cartesian.begin() + 5, T{0.}) * r_1;
     if (r_xy == 0.) {
         spherical[3] = atan2(cartesian[6], cartesian[5]);
-        spherical[6] = copysign(r_1, cartesian[3]) * hypot(cartesian(5), cartesian(6));
+        spherical[6] = copysign(r_1, cartesian[3]) * hypot(cartesian[5], cartesian[6]);
         spherical[7] = 0.;
     } else {
         spherical[3] = atan2(cartesian[2], cartesian[1]);
@@ -466,8 +465,9 @@ void denseStepperMapTheta(Stepper &stepper, T &last_theta) {
         refreshed_state[2] -= boost::math::constants::pi<T>();
         stepper.initialize(refreshed_state, stepper.current_time(), stepper.current_time_step());
         last_theta = refreshed_state[2];
-    } else
+    } else {
         last_theta = current_theta;
+    }
 }
 
 /**

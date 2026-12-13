@@ -45,76 +45,29 @@
 #include "math/scalar.hpp"
 
 namespace sbody {
-template <typename T, typename Iterator>
-int polishQuadraticRoot(T a, T b, Iterator roots_begin, Iterator roots_end) {
-    using std::abs, std::fma;
-    const auto value_at = [a, b](T x) {
-        T f = x + a;
-        return fma(f, x, b);
-    };
-    // See polishCubicRoot for the scale of the residual below which f is indistinguishable from zero.
-    const auto tolerance_at = [a, b](T x) {
-        T scale = 1.;
-        scale = fma(scale, abs(x), abs(a));
-        scale = fma(scale, abs(x), abs(b));
-        return boost::math::tools::epsilon<T>() * scale;
-    };
-    int convinced_root_num = 0;
-    for (auto p = roots_begin; p != roots_end; ++p) {
-        T f = value_at(*p);
-        // As in polishCubicRoot: monotone steps make an iteration limit unnecessary.
-        while (true) {
-            if (tolerance_at(*p) >= abs(f)) {
-                ++convinced_root_num;
-                break;
-            }
-            T df = fma(2.l, *p, a);
-            const T denom = df * df - f; // Halley denominator (d2f = 2 here)
-            T diff = denom != 0. ? f * df / denom : (df != 0. ? f / df : 0.);
-            if (diff == 0.)
-                break; // f' and f'' both vanish here: this seed cannot be polished any further
-            if (abs(*p) * boost::math::tools::epsilon<T>() >= abs(diff)) {
-                ++convinced_root_num; // the step is below the resolution of the root
-                break;
-            }
-            T candidate = *p - diff;
-            T f_candidate = value_at(candidate);
-            if (df != 0. && !(abs(f_candidate) < abs(f))) {
-                diff = f / df;
-                candidate = *p - diff;
-                f_candidate = value_at(candidate);
-            }
-            if (!(abs(f_candidate) < abs(f)))
-                break;
-            *p = candidate;
-            f = f_candidate;
-        }
-    }
-    std::sort(roots_begin, roots_begin + convinced_root_num);
-    return convinced_root_num;
-}
-
 template <typename T>
 int polySolveQuadratic(T a, T b, T c, T roots[]) {
     using std::copysign, std::sqrt;
     if (a == 0.) {
-        if (b == 0.)
+        if (b == 0.) {
             return 0;
+        }
         roots[0] = -c / b;
         return 1;
     }
     if (b == 0.) {
         const T square_of_root = -c / a;
-        if (square_of_root < 0.)
+        if (square_of_root < 0.) {
             return 0;
+        }
         roots[1] = sqrt(square_of_root);
         roots[0] = -roots[1];
         return 2;
     }
     const T delta = b * b - 4. * a * c;
-    if (delta < 0.)
+    if (delta < 0.) {
         return 0;
-    else if (delta == 0.) {
+    } else if (delta == 0.) {
         roots[0] = roots[1] = -0.5 * b / a;
         return 2;
     }
@@ -155,6 +108,9 @@ int polishCubicRoot(T a, T b, T c, T roots[], int root_num) {
         // Newton can reduce |f| any further the root is handed to the caller as it is.
         while (true) {
             if (tolerance_at(roots[i]) >= abs(f)) {
+                if (i > convinced_root_num) {
+                    std::swap(roots[i], roots[convinced_root_num]);
+                }
                 ++convinced_root_num;
                 break;
             }
@@ -165,9 +121,13 @@ int polishCubicRoot(T a, T b, T c, T roots[], int root_num) {
             // step, and give up only when neither of them makes progress.
             const T denom = df * df - 0.5 * f * d2f;
             T diff = denom != 0. ? f * df / denom : (df != 0. ? f / df : 0.);
-            if (diff == 0.)
+            if (diff == 0.) {
                 break; // f' and f'' both vanish here: this seed cannot be polished any further
+            }
             if (abs(roots[i]) * boost::math::tools::epsilon<T>() >= abs(diff)) {
+                if (i > convinced_root_num) {
+                    std::swap(roots[i], roots[convinced_root_num]);
+                }
                 ++convinced_root_num; // the step is below the resolution of the root
                 break;
             }
@@ -178,8 +138,9 @@ int polishCubicRoot(T a, T b, T c, T roots[], int root_num) {
                 candidate = roots[i] - diff;
                 f_candidate = value_at(candidate);
             }
-            if (!(abs(f_candidate) < abs(f)))
+            if (!(abs(f_candidate) < abs(f))) {
                 break;
+            }
             roots[i] = candidate;
             f = f_candidate;
         }
@@ -243,6 +204,9 @@ int polishQuarticRoot(T a, T b, T c, T d, T roots[], int root_num) {
         // As in polishCubicRoot: monotone steps make an iteration limit unnecessary.
         while (true) {
             if (tolerance_at(roots[i]) >= abs(f)) {
+                if (i > convinced_root_num) {
+                    std::swap(roots[i], roots[convinced_root_num]);
+                }
                 ++convinced_root_num;
                 break;
             }
@@ -253,9 +217,13 @@ int polishQuarticRoot(T a, T b, T c, T d, T roots[], int root_num) {
             d2f = fma(d2f, roots[i], 2. * b);
             const T denom = df * df - 0.5 * f * d2f;
             T diff = denom != 0. ? f * df / denom : (df != 0. ? f / df : 0.);
-            if (diff == 0.)
+            if (diff == 0.) {
                 break; // f' and f'' both vanish here: this seed cannot be polished any further
+            }
             if (abs(roots[i]) * boost::math::tools::epsilon<T>() >= abs(diff)) {
+                if (i > convinced_root_num) {
+                    std::swap(roots[i], roots[convinced_root_num]);
+                }
                 ++convinced_root_num; // the step is below the resolution of the root
                 break;
             }
@@ -266,8 +234,9 @@ int polishQuarticRoot(T a, T b, T c, T d, T roots[], int root_num) {
                 candidate = roots[i] - diff;
                 f_candidate = value_at(candidate);
             }
-            if (!(abs(f_candidate) < abs(f)))
+            if (!(abs(f_candidate) < abs(f))) {
                 break;
+            }
             roots[i] = candidate;
             f = f_candidate;
         }
@@ -290,11 +259,14 @@ int polySolveQuarticWithZero(T a, T b, T c, T offset, T roots[]) {
     }
     // root_num == 3
     roots[3] = offset;
-    if (offset != 0.)
-        for (int i = 0; i < 3; ++i)
+    if (offset != 0.) {
+        for (int i = 0; i < 3; ++i) {
             roots[i] += offset;
-    for (int i = 3; i > 0 && roots[i] < roots[i - 1]; --i)
+        }
+    }
+    for (int i = 3; i > 0 && roots[i] < roots[i - 1]; --i) {
         std::swap(roots[i], roots[i - 1]);
+    }
     return 4;
 }
 
@@ -314,8 +286,9 @@ int polySolveQuarticWithZero(T a, T b, T c, T offset, T roots[]) {
 template <typename T>
 int polySolveQuartic(T a, T b, T c, T d, T roots[]) {
     using std::sqrt;
-    if (d == 0.)
+    if (d == 0.) {
         return polishQuarticRoot(a, b, c, d, roots, polySolveQuarticWithZero(a, b, c, T{0.}, roots));
+    }
     // Now solve x^4 + ax^3 + bx^2 + cx + d = 0.
     const T a_4 = 0.25 * a;
     const T a2_16 = power2(a_4);
@@ -325,12 +298,14 @@ int polySolveQuartic(T a, T b, T c, T d, T roots[]) {
     const T p = b - 6. * a2_16;
     const T q = c - 2. * b * a_4 + 2. * a * a2_16;
     const T r = d - c * a_4 + b * a2_16 - 3. * a2_16 * a2_16;
-    if (r == 0.)
+    if (r == 0.) {
         return polishQuarticRoot(a, b, c, d, roots, polySolveQuarticWithZero(T{0.}, p, q, -a_4, roots));
+    }
     // Biquadratic case:
     if (q == 0.) {
-        if (int root_num = polySolveQuadratic(T{1.}, p, r, roots); root_num == 0)
+        if (int root_num = polySolveQuadratic(T{1.}, p, r, roots); root_num == 0) {
             return 0;
+        }
         if (roots[0] >= 0.) { // roots[1] >= roots[0]
             T root_of_root_0 = sqrt(roots[0]);
             T root_of_root_1 = sqrt(roots[1]);
@@ -360,10 +335,12 @@ int polySolveQuartic(T a, T b, T c, T d, T roots[]) {
     // z = s^2, so s = sqrt(z).
     // Hence we require a root > 0, and for the sake of sanity we should take the largest one:
     T largest_root = z_root_num == 1 ? roots[0] : roots[2];
-    if (int status = polishCubicRoot(T{2} * p, p * p - T{4} * r, -q * q, &largest_root, 1); status == 0)
+    if (int status = polishCubicRoot(T{2} * p, p * p - T{4} * r, -q * q, &largest_root, 1); status == 0) {
         largest_root = z_root_num == 1 ? roots[0] : roots[2];
-    if (largest_root <= 0.) // No real roots:
+    }
+    if (largest_root <= 0.) { // No real roots:
         return 0;
+    }
     const T s = sqrt(largest_root);
     // s is nonzero, because we took care of the biquadratic case.
     const T v = 0.5 * (p + largest_root + q / s);
@@ -371,28 +348,32 @@ int polySolveQuartic(T a, T b, T c, T d, T roots[]) {
     // We have q != 0., so u != v
     if (u > v) {
         // Now solve y^2 - sy + v = 0:
-        if (polySolveQuadratic(T{1.}, -s, v, roots) == 0)
+        if (polySolveQuadratic(T{1.}, -s, v, roots) == 0) {
             return 0;
+        }
         std::swap(roots[0], roots[1]); // roots[1] > 0 are more convinced, put it to the front
     } else {
         // Now solve y^2 + sy + u = 0:
-        if (polySolveQuadratic(T{1.}, s, u, roots) == 0) // roots[0] < 0 are more convinced
+        if (polySolveQuadratic(T{1.}, s, u, roots) == 0) { // roots[0] < 0 are more convinced
             return 0;
+        }
     }
     roots[0] -= a_4;
     roots[1] -= a_4;
     if (int status = polishQuarticRoot(a, b, c, d, roots, 2);
         status == 1) { // roots[1] is not convinced, solve the cubic to get another root:
         int rest_root_num = polySolveCubic(a + roots[0], b + (a + roots[0]) * roots[0], -d / roots[0], roots + 1);
-        if (rest_root_num == 3 && u < v)
+        if (rest_root_num == 3 && u < v) {
             std::swap(roots[1], roots[3]); // we want the largest root in this case
+        }
         polishQuarticRoot(a, b, c, d, roots + 1, 1);
     }
     const T prod_r2_r3 = d / (roots[0] * roots[1]);
     const T neg_sum_r2_r3 = (prod_r2_r3 * (roots[0] + roots[1]) + c) / (roots[0] * roots[1]);
     if (polySolveQuadratic(T{1.}, neg_sum_r2_r3, prod_r2_r3, roots + 2) == 0) {
-        if (roots[0] > roots[1])
+        if (roots[0] > roots[1]) {
             std::swap(roots[0], roots[1]);
+        }
         return 2;
     }
     return polishQuarticRoot(a, b, c, d, roots, 4);

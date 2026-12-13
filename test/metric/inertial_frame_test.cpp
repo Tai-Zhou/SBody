@@ -83,10 +83,11 @@ void checkFrameIsOrthonormal(const Metric<T> &metric, const ublas::bounded_vecto
         for (int j = 0; j < 4; ++j) {
             const ublas::matrix_row<const ublas::bounded_matrix<T, 4, 4>> row_i(frame, i), row_j(frame, j);
             const T product = metric.dotProduct(position, row_i, row_j, true);
-            if (i == j)
+            if (i == j) {
                 BOOST_CHECK_CLOSE_FRACTION(product, i == 0 ? T{-1.} : T{1.}, RELATIVE_TOLERANCE);
-            else
+            } else {
                 BOOST_CHECK_SMALL(product, ABSOLUTE_TOLERANCE);
+            }
         }
     }
     BOOST_CHECK_GT(frame(0, 0), T{0.});
@@ -99,9 +100,11 @@ BOOST_AUTO_TEST_CASE(TestSchwarzschildFrameReference) {
     ublas::bounded_matrix<double, 4, 4> frame;
     BOOST_REQUIRE_EQUAL(schwarzschild.localInertialFrame(makeCircularOrbitState(FRAME_RADIUS), TimeSystem::T, frame),
                         StatusCode::SUCCESS);
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j)
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
             BOOST_CHECK_SMALL(frame(i, j) - FRAME_REFERENCE[i][j], ABSOLUTE_TOLERANCE);
+        }
+    }
     BOOST_CHECK_CLOSE_FRACTION(frame(0, 0), std::sqrt(2.), RELATIVE_TOLERANCE); // the row is w/sqrt(-g(w, w))
 }
 
@@ -128,7 +131,9 @@ BOOST_AUTO_TEST_CASE(TestTimeSystemConvention) {
     BOOST_REQUIRE_EQUAL(schwarzschild.localInertialFrame(state, TimeSystem::T, frame_t), StatusCode::SUCCESS);
     BOOST_REQUIRE_EQUAL(schwarzschild.localInertialFrame(toTimeSystemTau(state), TimeSystem::TAU, frame_tau),
                         StatusCode::SUCCESS);
-    for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < 4; ++j)
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
             BOOST_CHECK_SMALL(frame_t(i, j) - frame_tau(i, j), ABSOLUTE_TOLERANCE);
+        }
+    }
 }

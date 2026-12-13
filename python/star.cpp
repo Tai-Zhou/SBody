@@ -34,7 +34,7 @@ namespace ublas = boost::numeric::ublas;
 using namespace sbody;
 using namespace std;
 
-constexpr double M_SUN_RG_IN_PARSEC_MAS = 1.0 / (20896825544594.496 * mas_in_rad<double>());
+constexpr double M_SUN_RG_IN_PARSEC_MAS = 1.0 / (20896825544594.496 * mas<double>());
 
 constexpr double STAR_TRACE_ABS_ACC = 1e-12;
 constexpr double STAR_TRACE_REL_ACC = 1e-12;
@@ -43,7 +43,7 @@ double calculatePericenterTime(double mass, int metric, double fSP, double R, do
                                double inclination, double ascending_node, double periapsis) {
     Unit unit(mass);
     R *= unit.pc;
-    a *= R * mas_in_rad<double>();
+    a *= R * mas<double>();
     inclination *= boost::math::constants::degree<double>();
     ascending_node *= boost::math::constants::degree<double>();
     periapsis *= boost::math::constants::degree<double>();
@@ -51,39 +51,41 @@ double calculatePericenterTime(double mass, int metric, double fSP, double R, do
     unique_ptr<Metric<double>> main_metric;
     unique_ptr<View<double>> view_ptr;
     InfraContext infra_context;
-    if (metric == 0)
+    if (metric == 0) {
         main_metric = make_unique<PN1<double>>(fSP);
-    else {
+    } else {
         main_metric = make_unique<Schwarzschild<double>>();
         view_ptr = make_unique<View<double>>(*main_metric, R, 0., 0.);
     }
     auto star_0 =
         Particle(*main_metric, TimeSystem::T, DynamicalSystem::LAGRANGIAN, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false);
-    if (metric == 2)
+    if (metric == 2) {
         star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
                                            0., 0.);
-    else
+    } else {
         star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(), 0., 0.);
+    }
     double h = 1., last_radius = std::numeric_limits<double>::infinity(), t0;
     ublas::bounded_vector<double, 8> position;
     ublas::bounded_vector<double, 5> record;
     star_0.position(position);
-    if (metric == 0)
+    if (metric == 0) {
         t0 = position[1] * cosTheta(position[2]);
-    else {
+    } else {
         view_ptr->trace(position, TimeSystem::T, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, false, infra_context);
         t0 = record[3] / unit.s;
     }
     int status = 0;
     while (true) {
         status = star_0.integratorApply(t, tStep, h);
-        if (status > 0)
+        if (status > 0) {
             infra_context.logger_.error("main status = {}", status);
+        }
         star_0.position(position);
         if (position[1] > last_radius) {
-            if (metric == 0)
+            if (metric == 0) {
                 return (tStep + t0 - position[1] * cosTheta(position[2])) / unit.yr + 2002.;
-            else {
+            } else {
                 view_ptr->trace(position, TimeSystem::T, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true,
                                 infra_context);
                 return (tStep + (t0 * unit.s - record[3])) / unit.yr + 2002.;
@@ -98,7 +100,7 @@ py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, 
                                            double inclination, double ascending_node, double periapsis, double t1) {
     Unit unit(mass);
     R *= unit.pc;
-    a *= R * mas_in_rad<double>();
+    a *= R * mas<double>();
     inclination *= boost::math::constants::degree<double>();
     ascending_node *= boost::math::constants::degree<double>();
     periapsis *= boost::math::constants::degree<double>();
@@ -119,15 +121,17 @@ py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, 
     TimeSystem star_time = TimeSystem::T;
     Particle<double> star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC,
                             false);
-    if (metric == 2)
+    if (metric == 2) {
         star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
                                            0., 0.);
-    else
+    } else {
         star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(), 0., 0.);
+    }
     double h = -1.;
     int status = 0;
-    if (status = star_0.integratorApply(t, 0., h); status != 0)
+    if (status = star_0.integratorApply(t, 0., h); status != 0) {
         py::print("[!] IntegratorApply status =", status);
+    }
     h = 1.;
     auto result = py::array_t<double>(tStepNumber * 14);
     double *result_ptr = result.mutable_data();
@@ -136,8 +140,9 @@ py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, 
     for (size_t i = 0; i < tStepNumber; ++i) {
         tStep += tRec;
         status = star_0.integratorApply(t, tStep, h);
-        if (status > 0)
+        if (status > 0) {
             infra_context.logger_.error("main status = {}", status);
+        }
         star_0.position(position);
         if (view_ptr && view_ptr->trace(position, star_time, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true,
                                         infra_context) == StatusCode::SUCCESS) {
@@ -165,7 +170,7 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
                                        bool gr_time_delay, const py::array_t<double> obs_time) {
     Unit unit(mass);
     R *= unit.pc;
-    a *= R * mas_in_rad<double>();
+    a *= R * mas<double>();
     inclination *= boost::math::constants::degree<double>();
     ascending_node *= boost::math::constants::degree<double>();
     periapsis *= boost::math::constants::degree<double>();
@@ -189,12 +194,13 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
     double z0, t0, last_obs_time = 2002., this_obs_time;
     ublas::bounded_vector<double, 8> last_position, this_position, cartesian_position;
     ublas::bounded_vector<double, 5> last_view_info, this_view_info;
-    if (metric == 2)
+    if (metric == 2) {
         star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, 0.,
                                            0.25 * boost::math::constants::pi<double>(), 0.);
-    else
+    } else {
         star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, 0.,
                                    0.25 * boost::math::constants::pi<double>(), 0.);
+    }
     star_0.position(last_position);
     z0 = last_position[1] * cosTheta(last_position[2]);
     if (gr_time_delay) {
@@ -205,29 +211,33 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
         }
         t0 = last_view_info[3] / unit.s;
     }
-    if (metric == 2)
+    if (metric == 2) {
         star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
                                            0.25 * boost::math::constants::pi<double>(), 0.);
-    else
+    } else {
         star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
                                    0.25 * boost::math::constants::pi<double>(), 0.);
+    }
     double h = -1.;
     int status = 0;
-    if (status = star_0.integratorApply(t, 0., h); status != 0)
+    if (status = star_0.integratorApply(t, 0., h); status != 0) {
         py::print("[!] IntegratorApply status =", status);
+    }
     h = 1.;
     std::size_t idx = 0, size = obs_time.size();
     auto result = py::array_t<double>(size * 14);
     double *result_ptr = result.mutable_data();
     while (true) {
         tStep += tRec;
-        if (status = star_0.integratorApply(t, tStep, h); status != 0)
+        if (status = star_0.integratorApply(t, tStep, h); status != 0) {
             py::print("[!] IntegratorApply status =", status);
+        }
         star_0.position(this_position);
-        if (metric == 2)
+        if (metric == 2) {
             this_obs_time = (t + z0 - (this_position[1] - 1.) * cosTheta(this_position[2])) / unit.yr + 2002.;
-        else
+        } else {
             this_obs_time = (t + z0 - this_position[1] * cosTheta(this_position[2])) / unit.yr + 2002.;
+        }
         if (this_obs_time > obs_time.at(idx)) {
             if (gr_time_delay) {
                 if (view_ptr->trace(last_position, star_time, last_view_info, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false,
@@ -249,14 +259,16 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
                     linearInterpolation(obs_time.at(idx), last_gr_obs_time, this_gr_obs_time, tStep - tRec, tStep) / unit.s;
                 last_view_info[2] = 1. / last_view_info[2];
                 this_view_info[2] = 1. / this_view_info[2];
-                for (std::size_t column = 0; column < 4; ++column)
+                for (std::size_t column = 0; column < 4; ++column) {
                     result_ptr[10 + column] = linearInterpolation(obs_time.at(idx), last_gr_obs_time, this_gr_obs_time,
                                                                   last_view_info[column], this_view_info[column]);
+                }
             } else {
                 interpolateSphericalPositionToCartesian(obs_time.at(idx), last_obs_time, this_obs_time, last_position,
                                                         this_position, cartesian_position);
-                if (metric != 2)
+                if (metric != 2) {
                     copy(cartesian_position.begin(), cartesian_position.end(), result_ptr);
+                }
                 if (ray_tracing) {
                     cartesianToSpherical(cartesian_position);
                     last_position = cartesian_position;
@@ -284,8 +296,9 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
                              1.) *
                             299792.458;
             result_ptr += 14;
-            if (++idx >= size)
+            if (++idx >= size) {
                 break;
+            }
         }
         last_obs_time = this_obs_time;
         swap(last_position, this_position);
@@ -297,8 +310,9 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
 double starChi2(py::array_t<double> x, int metric, int gr_switch, py::array_t<double> obs_time,
                 py::array_t<double> obs_redshift, py::array_t<double> redshift_sigma, py::array_t<double> obs_ra,
                 py::array_t<double> ra_sigma, py::array_t<double> obs_dec, py::array_t<double> dec_sigma) {
-    if (x.at(9) > 0.99)
+    if (x.at(9) > 0.99) {
         return std::numeric_limits<double>::infinity();
+    }
     if (metric == 0 && gr_switch > 0) {
         x.mutable_at(7) = 1.;
         gr_switch = 0;
@@ -308,36 +322,46 @@ double starChi2(py::array_t<double> x, int metric, int gr_switch, py::array_t<do
     double redshift_prob = 0., ra_prob = 0., dec_prob = 0.;
     const int size = obs_redshift.size();
     if (gr_switch & 1) {
-        for (int i = 0; i < size; ++i)
-            if (obs_redshift.at(i) != std::numeric_limits<double>::infinity())
+        for (int i = 0; i < size; ++i) {
+            if (obs_redshift.at(i) != std::numeric_limits<double>::infinity()) {
                 redshift_prob +=
                     power2((obs_redshift.at(i) - (obs_data.at(i, 12) - 1.) * 299792.458 - x.at(6)) / redshift_sigma.at(i));
-    } else
-        for (int i = 0; i < size; ++i)
-            if (obs_redshift.at(i) != std::numeric_limits<double>::infinity())
-                redshift_prob += power2((obs_redshift.at(i) - obs_data.at(i, 9) - x.at(6)) / redshift_sigma.at(i));
-    if (gr_switch & 2)
+            }
+        }
+    } else {
         for (int i = 0; i < size; ++i) {
-            if (obs_ra.at(i) != std::numeric_limits<double>::infinity())
+            if (obs_redshift.at(i) != std::numeric_limits<double>::infinity()) {
+                redshift_prob += power2((obs_redshift.at(i) - obs_data.at(i, 9) - x.at(6)) / redshift_sigma.at(i));
+            }
+        }
+    }
+    if (gr_switch & 2) {
+        for (int i = 0; i < size; ++i) {
+            if (obs_ra.at(i) != std::numeric_limits<double>::infinity()) {
                 ra_prob += power2((obs_ra.at(i) + obs_data.at(i, 10) * x.at(0) * M_SUN_RG_IN_PARSEC_MAS / x.at(3) - x.at(2) -
                                    (obs_time.at(i) - 2009.02) * x.at(5)) /
                                   ra_sigma.at(i));
-            if (obs_dec.at(i) != std::numeric_limits<double>::infinity())
+            }
+            if (obs_dec.at(i) != std::numeric_limits<double>::infinity()) {
                 dec_prob += power2((obs_dec.at(i) - obs_data.at(i, 11) * x.at(0) * M_SUN_RG_IN_PARSEC_MAS / x.at(3) - x.at(1) -
                                     (obs_time.at(i) - 2009.02) * x.at(4)) /
                                    dec_sigma.at(i));
+            }
         }
-    else
+    } else {
         for (int i = 0; i < size; ++i) {
-            if (obs_ra.at(i) != std::numeric_limits<double>::infinity())
+            if (obs_ra.at(i) != std::numeric_limits<double>::infinity()) {
                 ra_prob += power2((obs_ra.at(i) + obs_data.at(i, 2) * x.at(0) * M_SUN_RG_IN_PARSEC_MAS / x.at(3) - x.at(2) -
                                    (obs_time.at(i) - 2009.02) * x.at(5)) /
                                   ra_sigma.at(i));
-            if (obs_dec.at(i) != std::numeric_limits<double>::infinity())
+            }
+            if (obs_dec.at(i) != std::numeric_limits<double>::infinity()) {
                 dec_prob += power2((obs_dec.at(i) + obs_data.at(i, 1) * x.at(0) * M_SUN_RG_IN_PARSEC_MAS / x.at(3) - x.at(1) -
                                     (obs_time.at(i) - 2009.02) * x.at(4)) /
                                    dec_sigma.at(i));
+            }
         }
+    }
     double chi2 = redshift_prob + ra_prob + dec_prob;
     if (!isfinite(chi2)) {
         if (!isfinite(redshift_prob)) {

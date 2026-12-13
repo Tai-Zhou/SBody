@@ -109,14 +109,16 @@ void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case,
     if (trace_case.check_schwarzschild_branch) {
         const double impact_parameter = std::hypot(alpha, beta);
         const double critical_impact_parameter = std::sqrt(27.);
-        if (trace_case.impact_above_critical)
+        if (trace_case.impact_above_critical) {
             BOOST_CHECK_GT(impact_parameter, critical_impact_parameter);
-        else
+        } else {
             BOOST_CHECK_LT(impact_parameter, critical_impact_parameter);
-        if (trace_case.wrapped)
+        }
+        if (trace_case.wrapped) {
             BOOST_CHECK_LT(photon[5], 0.);
-        else
+        } else {
             BOOST_CHECK_GT(photon[5], 0.);
+        }
     }
 
     double numerical_photon_time = 0.;
@@ -125,18 +127,18 @@ void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case,
                                        cos_theta_object, sin_phi_object, cos_phi_object, -2e4, ABSOLUTE_ACCURACY,
                                        RELATIVE_ACCURACY);
     ublas::bounded_vector<double, 2> alpha_beta, residual;
-    alpha_beta(0) = alpha;
-    alpha_beta(1) = beta;
+    alpha_beta[0] = alpha;
+    alpha_beta[1] = beta;
     // [RYT-03] include/view/view.hpp: View::traceToPlane
     BOOST_REQUIRE_EQUAL(View<double>::traceToPlane(alpha_beta, residual, parameters), StatusCode::SUCCESS);
-    BOOST_CHECK_SMALL(residual(0), SCREEN_TOLERANCE);
-    BOOST_CHECK_SMALL(residual(1), SCREEN_TOLERANCE);
+    BOOST_CHECK_SMALL(residual[0], SCREEN_TOLERANCE);
+    BOOST_CHECK_SMALL(residual[1], SCREEN_TOLERANCE);
     BOOST_CHECK_SMALL(numerical_photon_time - photon_time, PHOTON_TOLERANCE);
     BOOST_REQUIRE(parameters.photon_hit_valid_);
     // Kerr::fastTrace uses its own affine-parameter origin in slot 0.
     for (int index = compare_affine ? 0 : 1; index < 8; ++index) {
         BOOST_TEST_CONTEXT("photon slot " << index)
-        BOOST_CHECK_SMALL(parameters.photon_hit_(index) - photon(index), PHOTON_TOLERANCE);
+        BOOST_CHECK_SMALL(parameters.photon_hit_[index] - photon[index], PHOTON_TOLERANCE);
     }
 }
 
@@ -247,8 +249,9 @@ BOOST_AUTO_TEST_CASE(TestSchwarzschildAntipodalEmissionFollowsMotion) {
             BOOST_CHECK_SMALL(beta / impact + polar_velocity / transverse_speed, 1e-12);
             BOOST_CHECK_GT(photon[6] * target[6], 0.);
             BOOST_CHECK_SMALL(photon[6] * target[7] - photon[7] * target[6], 1e-14);
-            if (axial)
+            if (axial) {
                 BOOST_CHECK_EQUAL(photon[7], 0.);
+            }
             BOOST_CHECK_SMALL(
                 metric.dotProduct4D(photon, 1., photon[5], photon[6], photon[7], 1., photon[5], photon[6], photon[7]), 1e-12);
 
@@ -276,8 +279,9 @@ BOOST_AUTO_TEST_CASE(TestSchwarzschildPolarEmissionEnergy) {
     const auto to_tau = [](State state) {
         const double rate = state[4];
         state[4] = 1. / rate;
-        for (int i = 5; i < 8; ++i)
+        for (int i = 5; i < 8; ++i) {
             state[i] /= rate;
+        }
         return state;
     };
 
@@ -461,8 +465,9 @@ BOOST_AUTO_TEST_CASE(TestSchwarzschildPhotonPath) {
             BOOST_CHECK_GT(path[index].photon_[1], 2.);
             BOOST_CHECK(std::isfinite(path[index].photon_[4]));
             BOOST_CHECK_NE(path[index].photon_[4], 0.);
-            if (index > 0)
+            if (index > 0) {
                 BOOST_CHECK_GT(path[index].coordinate_time_, path[index - 1].coordinate_time_);
+            }
         }
     }
 }

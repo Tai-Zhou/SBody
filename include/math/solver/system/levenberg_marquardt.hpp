@@ -48,7 +48,7 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
             return status;
         }
         for (int i = 0; i < N; ++i) {
-            f_norm_weight_(i) = 1. / (boost::math::tools::root_epsilon<T>() + abs(this->f_(i)));
+            f_norm_weight_[i] = 1. / (boost::math::tools::root_epsilon<T>() + abs(this->f_[i]));
         }
         f_norm_square_ = ublas::norm_2_square(this->f_); // ublas::norm_2(ublas::element_prod(this->f_, this->f_norm_weight_));
         lambda_ = 0.;
@@ -63,12 +63,14 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
         const T trust_radius_limit = std::max(T{1.}, x_norm) * boost::math::tools::root_epsilon<T>();
         int status;
         while (trust_radius_ >= trust_radius_limit) {
-            if (directional_)
+            if (directional_) {
                 status = this->twoSidedDirectionalJacobian(this->x_, this->dx_, this->f_, epsilon_coefficient_, jacobian_);
-            else
+            } else {
                 status = this->twoSidedJacobian(this->x_, this->f_, epsilon_coefficient_, jacobian_);
-            if (status != StatusCode::SUCCESS)
+            }
+            if (status != StatusCode::SUCCESS) {
                 return status;
+            }
             gradient_ = ublas::prod(ublas::trans(jacobian_), this->f_);
             B_ = ublas::prod(ublas::trans(jacobian_), jacobian_);
             std::iota(permutation_.begin(), permutation_.end(), 0);
@@ -78,9 +80,9 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
             this->dx_ = this->f_;
             ublas::lu_substitute(jacobian_, permutation_, this->dx_);
             T dx_norm = ublas::norm_2(this->dx_);
-            if (dx_norm <= trust_radius_)
+            if (dx_norm <= trust_radius_) {
                 lambda_ = 0.;
-            else {
+            } else {
                 std::pair<T, T> lambda_root = boost::math::tools::newton_raphson_iterate(
                     [this, &status](T lambda) -> std::tuple<T, T> {
                         this->B_lambda_ = this->B_ + lambda * ublas::identity_matrix<T>(N);
@@ -100,8 +102,9 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
             }
             x_trial_ = this->x_ - this->dx_;
             bool scaled = false;
-            if (status = this->scaleX(x_trial_, f_trial_, scaled); status != StatusCode::SUCCESS)
+            if (status = this->scaleX(x_trial_, f_trial_, scaled); status != StatusCode::SUCCESS) {
                 return status;
+            }
             if (scaled) {
                 this->dx_ = this->x_ - x_trial_;
                 trust_radius_ = std::min(trust_radius_, ublas::norm_2(this->dx_));

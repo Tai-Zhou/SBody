@@ -59,7 +59,7 @@ class Particle : public Object<T> {
               boost::numeric::odeint::make_controlled<boost::numeric::odeint::runge_kutta_fehlberg78<
                   boost::numeric::ublas::bounded_vector<T, 8>, T, boost::numeric::ublas::bounded_vector<T, 8>, T>>(
                   absolute_accuracy, relative_accuracy)) {}
-    T position(std::size_t idx) { return position_(idx); }
+    T position(std::size_t idx) { return position_[idx]; }
     void position(T *position) { std::copy(position_.begin(), position_.end(), position); }
     void position(boost::numeric::ublas::bounded_vector<T, 8> &position) { position = position_; }
     // [ORB-13] formulas/orb/orbit.py
@@ -67,8 +67,9 @@ class Particle : public Object<T> {
                             T observer_rotation = 0.) {
         using std::abs, std::copysign, std::cos, std::sin, std::sqrt;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::GEODESIC);
-            status != StatusCode::SUCCESS)
+            status != StatusCode::SUCCESS) {
             return status;
+        }
         position_[0] = 0.;
         periapsis += true_anomaly;
         T r = a * (1. - e * e) / (1. + e * cos(true_anomaly));
@@ -148,8 +149,9 @@ class Particle : public Object<T> {
                                                                 T E, T L_z, T observer_inclination, T observer_rotation) {
         using std::cos, std::isfinite, std::sin, std::sqrt;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::GEODESIC);
-            status != StatusCode::SUCCESS)
+            status != StatusCode::SUCCESS) {
             return status;
+        }
         const T sin_inclination = sin(inclination), cos_inclination = cos(inclination);
         const T sin_periapsis = sin(periapsis), cos_periapsis = cos(periapsis);
         const T sin_ascending_node = sin(ascending_node), cos_ascending_node = cos(ascending_node);
@@ -176,8 +178,9 @@ class Particle : public Object<T> {
                        (xp5 * cos_observer_rotation + xp6 * sin_observer_rotation) * sin_observer_inclination;
         cartesianToSpherical(position_);
         boost::numeric::ublas::bounded_matrix<T, 4, 4> metric;
-        if (int status = this->metric_.metricTensor(position_, metric); status != StatusCode::SUCCESS)
+        if (int status = this->metric_.metricTensor(position_, metric); status != StatusCode::SUCCESS) {
             return status;
+        }
         // then we derive the ratio between dtheta/dt and dphi/dt
         position_[6] /= position_[7];
         // the desired dtau/dt and dphi/dt can be derived from the energy and angular momentum
@@ -232,8 +235,9 @@ class Particle : public Object<T> {
                                                   T observer_inclination, T observer_rotation) {
         using std::cos, std::sin, std::sqrt;
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_, MotionMode::GEODESIC);
-            status != StatusCode::SUCCESS)
+            status != StatusCode::SUCCESS) {
             return status;
+        }
         position_[0] = 0.;
         T r = a * (1. + e); // apocenter
         const T tp1 = r * cos(periapsis), tp2 = r * sin(periapsis) * cos(inclination);
@@ -297,8 +301,9 @@ class Particle : public Object<T> {
     int initializeConical(T r, T theta, T phi, T v_r, T v_phi, bool fixed_energy) {
         if (int status = this->metric_.getIntegrationSystem(
                 integration_system_, time_, coordinate_, fixed_energy ? MotionMode::CONICAL_FIXED_ENERGY : MotionMode::CONICAL);
-            status != StatusCode::SUCCESS)
+            status != StatusCode::SUCCESS) {
             return status;
+        }
         position_[0] = 0.;
         position_[1] = r;
         position_[2] = theta;
@@ -320,8 +325,9 @@ class Particle : public Object<T> {
         if (int status = this->metric_.getIntegrationSystem(integration_system_, time_, coordinate_,
                                                             fixed_energy ? MotionMode::CYLINDRICAL_FIXED_ENERGY
                                                                          : MotionMode::CYLINDRICAL);
-            status != StatusCode::SUCCESS)
+            status != StatusCode::SUCCESS) {
             return status;
+        }
         position_[0] = 0.;
         position_[1] = hypot(r, z);
         position_[2] = atan2(r, z);
@@ -485,11 +491,13 @@ class Star : public Particle<T> {
     bool hit(const boost::numeric::ublas::bounded_vector<T, 8> &current,
              const boost::numeric::ublas::bounded_vector<T, 8> &last) const override {
         T a2 = this->metric_.distanceSquare(this->position_, current, 3);
-        if (a2 <= radius_square_)
+        if (a2 <= radius_square_) {
             return true;
+        }
         T b2 = this->metric_.distanceSquare(this->position_, last, 3), c2 = this->metric_.distanceSquare(current, last, 3);
-        if (a2 + c2 > b2 && b2 + c2 > a2 && 2 * a2 * c2 - power2(a2 - b2 + c2) <= 4 * c2 * radius_square_)
+        if (a2 + c2 > b2 && b2 + c2 > a2 && 2 * a2 * c2 - power2(a2 - b2 + c2) <= 4 * c2 * radius_square_) {
             return true; // if min distance between current and last < radius, return 1;
+        }
         return false;
     }
 };

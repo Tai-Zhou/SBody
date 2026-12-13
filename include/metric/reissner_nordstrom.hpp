@@ -63,9 +63,10 @@ class ReissnerNordstrom : public Metric<T> {
                      bool include_time) const override {
         using std::sin;
         const T r_1 = 1. / x[1], g11_1 = 1. - (2. - r_Q2_ * r_1) * r_1;
-        if (include_time)
+        if (include_time) {
             return -g11_1 * power2(x[0] - y[0]) + power2(x[1] - y[1]) / g11_1 +
                    power2(x[1]) * (power2(x[2] - y[2]) + power2(sin(x[2]) * phiDifference(x[3] - y[3])));
+        }
         return power2(x[1] - y[1]) / g11_1 +
                power2(x[1]) * (power2(x[2] - y[2]) + power2(sin(x[2]) * phiDifference(x[3] - y[3])));
     }
@@ -97,8 +98,9 @@ class ReissnerNordstrom : public Metric<T> {
     T energy(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time, DynamicalSystem dynamics) const override {
         if (dynamics == DynamicalSystem::LAGRANGIAN) {
             const T r_1 = 1. / y[1];
-            if (time == TimeSystem::T)
+            if (time == TimeSystem::T) {
                 return (1. - (2. - r_Q2_ * r_1) * r_1) / y[4];
+            }
             // time == TimeSystem::TAU
             return (1. - (2. - r_Q2_ * r_1) * r_1) * y[4];
         } // dynamics == DynamicalSystem::HAMILTONIAN
@@ -107,8 +109,9 @@ class ReissnerNordstrom : public Metric<T> {
     T angularMomentum(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time,
                       DynamicalSystem dynamics) const override {
         if (dynamics == DynamicalSystem::LAGRANGIAN) {
-            if (time == TimeSystem::T)
+            if (time == TimeSystem::T) {
                 return power2(y[1] * sinTheta(y[2])) * y[7] / y[4];
+            }
             // time == TimeSystem::TAU
             return power2(y[1] * sinTheta(y[2])) * y[7];
         } // dynamics == DynamicalSystem::HAMILTONIAN
@@ -118,8 +121,9 @@ class ReissnerNordstrom : public Metric<T> {
                      DynamicalSystem dynamics) const override {
         using std::tan;
         if (dynamics == DynamicalSystem::LAGRANGIAN) {
-            if (time == TimeSystem::T)
+            if (time == TimeSystem::T) {
                 return power4(y[1]) * (power2(y[6]) + power2(y[7] * cosTheta(y[2]) * sinTheta(y[2]))) / power2(y[4]);
+            }
             // time == TimeSystem::TAU
             return power4(y[1]) * (power2(y[6]) + power2(y[7] * cosTheta(y[2]) * sinTheta(y[2])));
         } // dynamics == DynamicalSystem::HAMILTONIAN
@@ -157,8 +161,9 @@ class ReissnerNordstrom : public Metric<T> {
                                                 boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
-        if (time != TimeSystem::T || dynamics != DynamicalSystem::LAGRANGIAN || motion != MotionMode::GEODESIC)
+        if (time != TimeSystem::T || dynamics != DynamicalSystem::LAGRANGIAN || motion != MotionMode::GEODESIC) {
             throw std::logic_error("ReissnerNordstrom::getIntegrationSystem() invaild");
+        }
         system = [r_Q2 = this->r_Q2_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
                                       boost::numeric::ublas::bounded_vector<T, 8> &dydt, T t) {
             dydt[0] = y[4]; // d\tau/dt
@@ -173,12 +178,13 @@ class ReissnerNordstrom : public Metric<T> {
             dydt[5] =
                 -g11_1 * m_r_Q_r2 + 3. * m_r_Q_r2_g11 * power2(y[5]) + r * g11_1 * (power2(y[6]) + power2(sin_theta * y[7]));
             dydt[6] = -2. * (g11_1 * r_1 - m_r_Q_r2) * g11 * y[5] * y[6] + sin_theta * cos_theta * power2(y[7]);
-            if (y[7] == 0.)
+            if (y[7] == 0.) {
                 dydt[7] = 0.;
-            else if (sin_theta == 0.)
+            } else if (sin_theta == 0.) {
                 throw std::domain_error("Non-zero angular velocity with sin(theta) == 0.");
-            else
+            } else {
                 dydt[7] = -2. * ((r_1 - m_r_Q_r2_g11) * y[5] + cos_theta / sin_theta * y[6]) * y[7];
+            }
         };
         return StatusCode::SUCCESS;
     }

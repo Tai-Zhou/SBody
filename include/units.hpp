@@ -77,8 +77,9 @@ class Unit {
           cm(6.772199944005381e-6 * M_sun), m(100. * cm), km(1000. * m), R_sun(6.957e8 * m), AU(1.495978707e11 * m),
           mpc(3.085677581491367e13 * m), pc(1000. * mpc), kpc(1000. * pc), Mpc(1000. * kpc), Gpc(1000. * Mpc),
           erg(5.595677593689533e-55 * M_sun), J(1.e7 * erg) {
-        if (mass <= 0)
+        if (mass <= 0) {
             throw std::invalid_argument("Mass must be positive.");
+        }
     }
 };
 } // namespace sbody
