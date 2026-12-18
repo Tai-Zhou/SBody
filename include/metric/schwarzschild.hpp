@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <array>
+#include <utility>
+
 #include <boost/math/policies/policy.hpp>
 #include <boost/math/special_functions/ellint_1.hpp>
 #include <boost/math/special_functions/ellint_2.hpp>
@@ -135,10 +138,10 @@ class Schwarzschild : public Metric<T> {
             photon[5] = g11_1;
             photon[6] = 0.;
             photon[7] = 0.;
-            photon_time = r_object - r_observer + 2. * log((r_object - 2.) / (r_observer - 2.));
+            photon_time = r_object + 2. * log((r_object - 2.) / (r_observer - 2.));
             return StatusCode::SUCCESS;
         }
-        T impact_parameter_upper_limit = r_object / sqrt(g11_1), turning_phi;
+        T impact_parameter_lower_limit = T{0.}, impact_parameter_upper_limit = r_object / sqrt(g11_1), turning_phi;
         if (T x02[2];
             u1 * 3. < 1. && polySolveQuadratic(T{2.}, -g11_1, -g11_1 * u1, x02) == 2) { // remove (x-u1) as cubic_roots[1] = u1
             turning_phi = boost::math::constants::half_root_two<T>() *
@@ -147,71 +150,53 @@ class Schwarzschild : public Metric<T> {
             impact_parameter_upper_limit = T{M_SQRT27} - boost::math::tools::root_epsilon<T>();
             turning_phi = boost::math::constants::pi<T>(); // make delta_phi <= turning_phi
         }
+        const bool turned = delta_phi > turning_phi;
+        if (turned) {
+            impact_parameter_lower_limit = T{M_SQRT27} + boost::math::tools::root_epsilon<T>();
+        }
         std::pair<T, T> impact_root;
-        std::array<T, 3> cubic_roots;
+        std::array<T, 3> r_cubic_roots, u_cubic_roots;
         try {
             boost::uintmax_t max_iteration = 64;
-            if (delta_phi > turning_phi) {
-                impact_root = boost::math::tools::toms748_solve(
-                    [u0, u1, delta_phi, &cubic_roots](T l) -> T {
-                        if (l == 0.) {
-                            return -delta_phi;
+            impact_root = boost::math::tools::toms748_solve(
+                [turned, u0, u1, delta_phi, &r_cubic_roots, &u_cubic_roots](T l) -> T {
+                    if (l == 0.) {
+                        return -delta_phi;
+                    }
+                    const T l2 = l * l;
+                    const int root_num = polySolveCubic(T{0.}, -l2, T{2.} * l2, r_cubic_roots.begin());
+                    u_cubic_roots[0] = T{1.} / r_cubic_roots[0];
+                    if (root_num == 3) { // r^3 - l^2 * r + 2 * l^2 = 0
+                        u_cubic_roots[1] = T{1.} / r_cubic_roots[2];
+                        u_cubic_roots[2] = T{1.} / r_cubic_roots[1];
+                        if (u_cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
+                            return boost::math::constants::half_root_two<T>() *
+                                       ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0], T{1.},
+                                                        u_cubic_roots[2], T{-1.}) -
+                                   delta_phi;
+                        } else if (turned) { // u1 -> turning point -> u1 -> u0
+                            return boost::math::constants::root_two<T>() *
+                                       ellipticIntegral(0., u1, u_cubic_roots[1], T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
+                                                        -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
+                                   boost::math::constants::half_root_two<T>() *
+                                       ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
+                                                        T{1.}, u_cubic_roots[2], T{-1.}) -
+                                   delta_phi;
+                        } else { // u1 -> u0
+                            return boost::math::constants::half_root_two<T>() *
+                                       ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
+                                                        T{1.}, u_cubic_roots[2], T{-1.}) -
+                                   delta_phi;
                         }
-                        T half_l_2 = 0.5 / (l * l);
-                        if (polySolveCubic(T{-0.5}, T{0.}, half_l_2, cubic_roots.begin()) == 3) {
-                            if (cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
-                                return boost::math::constants::half_root_two<T>() *
-                                           ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -cubic_roots[0], T{1.},
-                                                            cubic_roots[2], T{-1.}) -
-                                       delta_phi;
-                            } else { // u1 -> turning point -> u1 -> u0
-                                return boost::math::constants::root_two<T>() *
-                                           ellipticIntegral(0., u1, cubic_roots[1], T{0.}, T{1.}, cubic_roots[1], T{-1.},
-                                                            -cubic_roots[0], T{1.}, cubic_roots[2], T{-1.}) +
-                                       boost::math::constants::half_root_two<T>() *
-                                           ellipticIntegral(0, u0, u1, T{0.}, T{1.}, cubic_roots[1], T{-1.}, -cubic_roots[0],
-                                                            T{1.}, cubic_roots[2], T{-1.}) -
-                                       delta_phi;
-                            }
-                        }
-                        // impact_parameter < sqrt(27)
-                        cubic_roots[1] = std::numeric_limits<T>::quiet_NaN();
-                        return boost::math::constants::half_root_two<T>() *
-                                   ellipticIntegral2Complex(0, u0, u1, T{0.}, T{1.}, -half_l_2 / cubic_roots[0],
-                                                            cubic_roots[0] - T{0.5}, T{1.}, -cubic_roots[0], T{1.}) -
-                               delta_phi;
-                    },
-                    T{M_SQRT27} + boost::math::tools::root_epsilon<T>(), impact_parameter_upper_limit,
-                    boost::math::tools::eps_tolerance<T>(), max_iteration);
-            } else {
-                impact_root = boost::math::tools::toms748_solve(
-                    [u0, u1, delta_phi, &cubic_roots](T l) -> T {
-                        if (l == 0.) {
-                            return -delta_phi;
-                        }
-                        T half_l_2 = 0.5 / (l * l);
-                        if (polySolveCubic(T{-0.5}, T{0.}, half_l_2, cubic_roots.begin()) == 3) {
-                            if (cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
-                                return boost::math::constants::half_root_two<T>() *
-                                           ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -cubic_roots[0], T{1.},
-                                                            cubic_roots[2], T{-1.}) -
-                                       delta_phi;
-                            } else { // u1 -> u0
-                                return boost::math::constants::half_root_two<T>() *
-                                           ellipticIntegral(0, u0, u1, T{0.}, T{1.}, cubic_roots[1], T{-1.}, -cubic_roots[0],
-                                                            T{1.}, cubic_roots[2], T{-1.}) -
-                                       delta_phi;
-                            }
-                        }
-                        // impact_parameter < sqrt(27)
-                        cubic_roots[1] = std::numeric_limits<T>::quiet_NaN();
-                        return boost::math::constants::half_root_two<T>() *
-                                   ellipticIntegral2Complex(0, u0, u1, T{0.}, T{1.}, -half_l_2 / cubic_roots[0],
-                                                            cubic_roots[0] - T{0.5}, T{1.}, -cubic_roots[0], T{1.}) -
-                               delta_phi;
-                    },
-                    T{0.}, impact_parameter_upper_limit, boost::math::tools::eps_tolerance<T>(), max_iteration);
-            }
+                    }
+                    // impact_parameter < sqrt(27)
+                    return boost::math::constants::half_root_two<T>() *
+                               ellipticIntegral2Complex(0, u0, u1, T{0.}, T{1.}, -0.5 * r_cubic_roots[0] / l2,
+                                                        u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.}) -
+                           delta_phi;
+                },
+                impact_parameter_lower_limit, impact_parameter_upper_limit, boost::math::tools::eps_tolerance<T>(),
+                max_iteration);
         } catch (const std::exception &e) {
             infra_context.logger_.warning("Failed to find impact root: {}, delta_phi {} turning_phi", e.what(),
                                           delta_phi < turning_phi ? "<" : ">");
@@ -219,62 +204,68 @@ class Schwarzschild : public Metric<T> {
         }
         T impact_root_value = 0.5 * (impact_root.first + impact_root.second),
           impact_root_value2 = impact_root_value * impact_root_value;
-        if (isfinite(cubic_roots[1])) {
-            if (cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
+        const int root_num = polySolveCubic(T{0.}, -impact_root_value2, T{2.} * impact_root_value2, r_cubic_roots.begin());
+        u_cubic_roots[0] = T{1.} / r_cubic_roots[0];
+        if (root_num == 3) {
+            u_cubic_roots[1] = T{1.} / r_cubic_roots[2];
+            u_cubic_roots[2] = T{1.} / r_cubic_roots[1];
+            if (u_cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
                 const T ellip_int_4 =
-                    ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -cubic_roots[0], T{1.}, cubic_roots[2], T{-1.});
+                    ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.});
                 photon[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
-                photon_time = -boost::math::constants::half_root_two<T>() *
-                              (ellip_int_4 +
-                               2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -cubic_roots[0], T{1.},
-                                                     cubic_roots[2], T{-1.}) +
-                               4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, u1, T{-1.}, -cubic_roots[0], T{1.},
-                                                     cubic_roots[2], T{-1.})) /
-                              impact_root_value;
-            } else if (delta_phi > turning_phi) { // u1 -> turning point -> u1 -> u0
-                const T ellip_int_4 = 2. * ellipticIntegral(-4, u1, cubic_roots[1], T{0.}, T{1.}, cubic_roots[1], T{-1.},
-                                                            -cubic_roots[0], T{1.}, cubic_roots[2], T{-1.}) +
-                                      ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, cubic_roots[1], T{-1.}, -cubic_roots[0], T{1.},
-                                                       cubic_roots[2], T{-1.});
+                photon_time = r_observer - boost::math::constants::half_root_two<T>() *
+                                               (ellip_int_4 +
+                                                2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0],
+                                                                      T{1.}, u_cubic_roots[2], T{-1.}) +
+                                                4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, u1, T{-1.}, -u_cubic_roots[0],
+                                                                      T{1.}, u_cubic_roots[2], T{-1.})) /
+                                               impact_root_value;
+            } else if (turned) { // u1 -> turning point -> u1 -> u0
+                const T ellip_int_4 = 2. * ellipticIntegral(-4, u1, u_cubic_roots[1], T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
+                                                            -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
+                                      ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
+                                                       T{1.}, u_cubic_roots[2], T{-1.});
                 photon[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
-                photon_time = -boost::math::constants::half_root_two<T>() *
-                              (ellip_int_4 +
-                               4. * ellipticIntegral(-2, u1, cubic_roots[1], T{0.}, T{1.}, cubic_roots[1], T{-1.},
-                                                     -cubic_roots[0], T{1.}, cubic_roots[2], T{-1.}) +
-                               2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, cubic_roots[1], T{-1.}, -cubic_roots[0], T{1.},
-                                                     cubic_roots[2], T{-1.}) +
-                               8. * ellipticIntegral(-2, u1, cubic_roots[1], T{1.}, T{-2.}, cubic_roots[1], T{-1.},
-                                                     -cubic_roots[0], T{1.}, cubic_roots[2], T{-1.}) +
-                               4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, cubic_roots[1], T{-1.}, -cubic_roots[0], T{1.},
-                                                     cubic_roots[2], T{-1.})) /
-                              impact_root_value;
+                photon_time =
+                    r_observer - boost::math::constants::half_root_two<T>() *
+                                     (ellip_int_4 +
+                                      4. * ellipticIntegral(-2, u1, u_cubic_roots[1], T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
+                                                            -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
+                                      2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
+                                                            -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
+                                      8. * ellipticIntegral(-2, u1, u_cubic_roots[1], T{1.}, T{-2.}, u_cubic_roots[1], T{-1.},
+                                                            -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
+                                      4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, u_cubic_roots[1], T{-1.},
+                                                            -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.})) /
+                                     impact_root_value;
             } else { // u1 -> u0
-                const T ellip_int_4 = ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, cubic_roots[1], T{-1.}, -cubic_roots[0], T{1.},
-                                                       cubic_roots[2], T{-1.});
+                const T ellip_int_4 = ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
+                                                       T{1.}, u_cubic_roots[2], T{-1.});
                 photon[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
-                photon_time = -boost::math::constants::half_root_two<T>() *
-                              (ellip_int_4 +
-                               2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, cubic_roots[1], T{-1.}, -cubic_roots[0], T{1.},
-                                                     cubic_roots[2], T{-1.}) +
-                               4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, cubic_roots[1], T{-1.}, -cubic_roots[0], T{1.},
-                                                     cubic_roots[2], T{-1.})) /
-                              impact_root_value;
+                photon_time = r_observer - boost::math::constants::half_root_two<T>() *
+                                               (ellip_int_4 +
+                                                2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
+                                                                      -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
+                                                4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, u_cubic_roots[1], T{-1.},
+                                                                      -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.})) /
+                                               impact_root_value;
             }
         } else { // impact_parameter < sqrt(27)
             const T ellip_int_4 =
-                ellipticIntegral2Complex(-4, u0, u1, T{0.}, T{1.}, T{-0.5} / (impact_root_value2 * cubic_roots[0]),
-                                         cubic_roots[0] - T{0.5}, T{1.}, -cubic_roots[0], T{1.});
+                ellipticIntegral2Complex(-4, u0, u1, T{0.}, T{1.}, T{-0.5} / (impact_root_value2 * u_cubic_roots[0]),
+                                         u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.});
             photon[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
             photon_time =
-                -boost::math::constants::half_root_two<T>() *
-                (ellip_int_4 +
-                 2. * ellipticIntegral2Complex(-2, u0, u1, T{0.}, T{1.}, T{-0.5} / (impact_root_value2 * cubic_roots[0]),
-                                               cubic_roots[0] - T{0.5}, T{1.}, -cubic_roots[0], T{1.}) +
-                 4. * ellipticIntegral2Complex(-2, u0, u1, T{1.}, T{-2.}, T{-0.5} / (impact_root_value2 * cubic_roots[0]),
-                                               cubic_roots[0] - T{0.5}, T{1.}, -cubic_roots[0], T{1.})) /
-                impact_root_value;
+                r_observer -
+                boost::math::constants::half_root_two<T>() *
+                    (ellip_int_4 +
+                     2. * ellipticIntegral2Complex(-2, u0, u1, T{0.}, T{1.}, T{-0.5} / (impact_root_value2 * u_cubic_roots[0]),
+                                                   u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.}) +
+                     4. * ellipticIntegral2Complex(-2, u0, u1, T{1.}, T{-2.}, T{-0.5} / (impact_root_value2 * u_cubic_roots[0]),
+                                                   u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.})) /
+                    impact_root_value;
         }
-        if (delta_phi > turning_phi) {
+        if (turned) {
             photon[5] = -g11_1 * squareRoot(1. - g11_1 * u12 * impact_root_value2);
         } else {
             photon[5] = g11_1 * squareRoot(1. - g11_1 * u12 * impact_root_value2);
@@ -378,7 +369,7 @@ class Schwarzschild : public Metric<T> {
         using std::isfinite, std::sqrt;
         const T g11_1 = 1. - 2. / y[1];
         if (g11_1 <= 0) {
-            return 1;
+            return StatusCode::DOMAIN_ERROR;
         }
         y[4] = sqrt(g11_1 - (power2(y[5]) / g11_1 + power2(y[1] * y[6]) + power2(y[1] * sinTheta(y[2]) * y[7])));
         return isfinite(y[4]) ? StatusCode::SUCCESS : StatusCode::DOMAIN_ERROR;
@@ -391,7 +382,7 @@ class Schwarzschild : public Metric<T> {
         }
         const T g11_1 = 1. - 2. / y[1];
         if (g11_1 <= 0) {
-            return 1;
+            return StatusCode::DOMAIN_ERROR;
         }
         const T coefficient = g11_1 / sqrt(y[5] * y[5] + g11_1 * (power2(y[1] * y[6]) + power2(y[1] * sinTheta(y[2]) * y[7])));
         if (!isfinite(coefficient)) {

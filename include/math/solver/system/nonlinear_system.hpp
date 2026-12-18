@@ -12,21 +12,24 @@
 #pragma once
 
 #include <algorithm>
-#include <boost/math/policies/policy.hpp>
-#include <boost/numeric/ublas/vector_expression.hpp>
+#include <bitset>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 #include <boost/array.hpp>
+#include <boost/math/policies/policy.hpp>
 #include <boost/math/special_functions/ellint_rc.hpp>
 #include <boost/math/special_functions/ellint_rf.hpp>
 #include <boost/math/special_functions/ellint_rj.hpp>
+#include <boost/math/special_functions/fpclassify.hpp>
 #include <boost/math/tools/precision.hpp>
 #include <boost/math/tools/roots.hpp>
 #include <boost/numeric/ublas/lu.hpp>
 #include <boost/numeric/ublas/matrix.hpp>
 #include <boost/numeric/ublas/vector.hpp>
+#include <boost/numeric/ublas/vector_expression.hpp>
 
 #include "infra/status.hpp"
 #include "math/geometry.hpp"
@@ -35,24 +38,32 @@
 namespace sbody {
 template <typename T, std::size_t N>
 int coordinateOrthogonalization(const boost::numeric::ublas::bounded_vector<T, N> &x,
-                                boost::numeric::ublas::bounded_matrix<T, N, N> &coordinate) {
+                                boost::numeric::ublas::bounded_matrix<T, N, N> &coordinate, std::bitset<N> fixed_columns = {}) {
     static_assert(N > 0, "The dimension must be positive.");
     namespace ublas = boost::numeric::ublas;
     std::vector<ublas::matrix_column<ublas::bounded_matrix<T, N, N>>> coordinate_columns;
     coordinate_columns.reserve(N);
-    const T x_norm = ublas::norm_2(x);
+    auto direction = x;
+    for (std::size_t i = 0; i < N; ++i) {
+        if (fixed_columns[i]) {
+            direction[i] = 0.;
+        } else {
+            coordinate_columns.emplace_back(coordinate, i);
+        }
+    }
+    const T x_norm = ublas::norm_2(direction);
     if (x_norm == 0.) {
         return StatusCode::STEP_SIZE_TOO_SMALL;
     }
-    for (std::size_t i = 0; i < N; ++i) {
-        coordinate_columns.emplace_back(ublas::matrix_column<ublas::bounded_matrix<T, N, N>>(coordinate, i));
-    }
-    coordinate_columns[0] = x / x_norm;
-    if constexpr (N == 1) {
+    coordinate_columns[0] = direction / x_norm;
+    if (coordinate_columns.size() == 1) {
         return StatusCode::SUCCESS;
     }
     std::size_t column_idx = 1;
     for (std::size_t coordinate_idx = 0; coordinate_idx < N; ++coordinate_idx) {
+        if (fixed_columns[coordinate_idx]) {
+            continue;
+        }
         coordinate_columns[column_idx] = ublas::zero_vector<T>(N);
         coordinate_columns[column_idx][coordinate_idx] = 1.;
         for (std::size_t i = 0; i < column_idx; ++i) {
@@ -62,7 +73,7 @@ int coordinateOrthogonalization(const boost::numeric::ublas::bounded_vector<T, N
         T base_norm = ublas::norm_2(coordinate_columns[column_idx]);
         if (base_norm > boost::math::tools::root_epsilon<T>()) {
             coordinate_columns[column_idx] /= base_norm;
-            if (++column_idx >= N) {
+            if (++column_idx >= coordinate_columns.size()) {
                 return StatusCode::SUCCESS;
             }
         }
@@ -91,6 +102,7 @@ class NonlinearSystemSolver {
     boost::numeric::ublas::bounded_vector<T, N> x_;
     boost::numeric::ublas::bounded_vector<T, N> f_;
     boost::numeric::ublas::bounded_vector<T, N> dx_;
+    std::bitset<N> analytic_columns_{};
     int (*function_)(const boost::numeric::ublas::bounded_vector<T, N> &, boost::numeric::ublas::bounded_vector<T, N> &,
                      Parameter &);
     Parameter &function_parameters_;
@@ -102,7 +114,6 @@ class NonlinearSystemSolver {
         : function_(function), function_parameters_(params) {}
     virtual int iterate() = 0;
     int solve(T absolute_accuracy, std::size_t max_iteration) {
-        using std::isfinite;
         while (true) {
             if (boost::numeric::ublas::norm_1(f_) <= absolute_accuracy) {
                 return StatusCode::SUCCESS;
@@ -117,7 +128,7 @@ class NonlinearSystemSolver {
             } catch (...) {
                 return StatusCode::NUMERIC_ERROR;
             }
-            if (std::ranges::any_of(x_, [](T value) { return !isfinite(value); })) {
+            if (!std::ranges::all_of(x_, boost::math::isfinite<T>)) {
                 return StatusCode::NUMERIC_ERROR;
             }
         }
@@ -157,12 +168,11 @@ class NonlinearSystemSolver {
     const boost::numeric::ublas::bounded_vector<T, N> &lastStep() { return dx_; }
     const Parameter &parameter() { return function_parameters_; }
     int eval() { return eval(x_, f_); }
-    int eval(const boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f) {
-        using std::isfinite;
+    virtual int eval(const boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f) {
         auto status = function_(x, f, function_parameters_);
         if (status != StatusCode::SUCCESS) {
             return status;
-        } else if (std::ranges::any_of(f, [](T value) { return !isfinite(value); })) {
+        } else if (!std::ranges::all_of(f, boost::math::isfinite<T>)) {
             return StatusCode::NUMERIC_ERROR;
         }
         return StatusCode::SUCCESS;
@@ -197,12 +207,16 @@ class NonlinearSystemSolver {
     }
     int twoSidedJacobian(const boost::numeric::ublas::bounded_vector<T, N> &x,
                          const boost::numeric::ublas::bounded_vector<T, N> &f, T relative_epsilon,
-                         boost::numeric::ublas::bounded_matrix<T, N, N> &jacobian) {
+                         boost::numeric::ublas::bounded_matrix<T, N, N> &jacobian, std::bitset<N> skip_columns = {}) {
         namespace ublas = boost::numeric::ublas;
         using std::abs, std::copysign;
         int status = StatusCode::SUCCESS;
         ublas::bounded_vector<T, N> x1(x), f_trial_plus, f_trial_minus;
+        skip_columns |= analytic_columns_;
         for (std::size_t j = 0; j < N; ++j) {
+            if (skip_columns[j]) {
+                continue;
+            }
             const T x_j = x[j];
             // auto jacobian_column_j = ublas::matrix_column(jacobian, j);
             T dx, dx0 = abs(x_j) >= 1. ? relative_epsilon * x_j : copysign(relative_epsilon, x_j),
@@ -244,16 +258,27 @@ class NonlinearSystemSolver {
         using std::abs, std::copysign;
         int status = StatusCode::SUCCESS;
         ublas::bounded_vector<T, N> x1, f_trial_plus, f_trial_minus;
+        if (analytic_columns_.all()) {
+            return StatusCode::SUCCESS;
+        }
         auto coordinate = ublas::bounded_matrix<T, N, N>();
-        if (status = coordinateOrthogonalization(direction, coordinate); status != StatusCode::SUCCESS) {
+        if (status = coordinateOrthogonalization(direction, coordinate, analytic_columns_); status != StatusCode::SUCCESS) {
             if (status == StatusCode::STEP_SIZE_TOO_SMALL) {
                 return twoSidedJacobian(x, f, relative_epsilon, jacobian);
             }
             return status;
         }
-        jacobian.clear();
+        // Retain the analytic columns in the original basis.
+        for (std::size_t j = 0; j < N; ++j) {
+            if (!analytic_columns_[j]) {
+                ublas::column(jacobian, j) = ublas::zero_vector<T>(N);
+            }
+        }
         T x_norm = ublas::norm_2(x), dx_limit = x_norm * boost::math::tools::epsilon<T>();
         for (std::size_t j = 0; j < N; ++j) {
+            if (analytic_columns_[j]) {
+                continue;
+            }
             auto coordinate_column_j = ublas::matrix_column(coordinate, j);
             T dot_product = ublas::inner_prod(x, coordinate_column_j);
             T dx, dx0 = relative_epsilon * copysign(std::max(T{1.}, x_norm), dot_product);
@@ -350,6 +375,61 @@ class NonlinearSystemSolver {
                 df -= ublas::norm_2_square(f_trial);
                 df /= 4. * dx[i] * dx[j];
                 hessian(i, j) = hessian(j, i) = 0.5 * df;
+            }
+        }
+        return StatusCode::SUCCESS;
+    }
+};
+
+/// Base for systems that supply selected Jacobian columns alongside the residual.
+template <typename T, std::size_t N, typename Parameter>
+class NonlinearSystemAnalyticSolver : public NonlinearSystemSolver<T, N, Parameter> {
+  public:
+    using Vector = boost::numeric::ublas::bounded_vector<T, N>;
+    using Matrix = boost::numeric::ublas::bounded_matrix<T, N, N>;
+    using Function = int (*)(const Vector &, Vector &, Matrix *, Parameter &);
+
+  private:
+    Function analytic_function_;
+
+  public:
+    NonlinearSystemAnalyticSolver(Function function, Parameter &params, std::bitset<N> analytic_columns)
+        : NonlinearSystemSolver<T, N, Parameter>(nullptr, params), analytic_function_(function) {
+        this->analytic_columns_ = analytic_columns;
+    }
+
+    using NonlinearSystemSolver<T, N, Parameter>::eval;
+
+    /// Finite differences, including the Hessian of half the squared residual norm, only need residuals.
+    int eval(const Vector &x, Vector &f) override {
+        if (int status = analytic_function_(x, f, nullptr, this->function_parameters_); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        return std::ranges::all_of(f, boost::math::isfinite<T>) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
+    }
+
+    /// Evaluate the center once. Bit j marks a complete column supplied by the callback.
+    int eval(const Vector &x, Vector &f, Matrix &jacobian) {
+        if (this->analytic_columns_.none()) {
+            return eval(x, f);
+        }
+        for (std::size_t j = 0; j < N; ++j) {
+            if (this->analytic_columns_[j]) {
+                for (std::size_t i = 0; i < N; ++i) {
+                    jacobian(i, j) = std::numeric_limits<T>::quiet_NaN();
+                }
+            }
+        }
+        if (int status = analytic_function_(x, f, &jacobian, this->function_parameters_); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        if (!std::ranges::all_of(f, boost::math::isfinite<T>)) {
+            return StatusCode::NUMERIC_ERROR;
+        }
+        for (std::size_t j = 0; j < N; ++j) {
+            if (this->analytic_columns_[j] &&
+                !std::ranges::all_of(boost::numeric::ublas::column(jacobian, j), boost::math::isfinite<T>)) {
+                return StatusCode::NUMERIC_ERROR;
             }
         }
         return StatusCode::SUCCESS;

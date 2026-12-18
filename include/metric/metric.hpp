@@ -245,7 +245,7 @@ class Metric {
      * @param alpha x position of the target in the observer's view.
      * @param beta y position of the target in the observer's view.
      * @param photon 8 dimensional vector, position and the velocity of the photon traced to the target.
-     * @param photon_time look back time of the photon.
+     * @param photon_time  photon emission coordinate time, t_emit = r_observer - propagation_time.
      * @param absolute_accuracy absolute accuracy for the trace.
      * @param relative_accuracy relative accuracy for the trace.
      * @param infra_context context for log and output.
@@ -272,7 +272,7 @@ class Metric {
      */
     virtual T energy(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time, DynamicalSystem dynamics) const = 0;
     /**
-     * @brief Calculate the angular momentum of the object.
+     * @brief Calculate the signed axial angular momentum \f$L_z = p_\phi\f$ of the object.
      *
      * @param y 8 dimensional vector
      * @param time time system of the object

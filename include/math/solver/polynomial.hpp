@@ -37,7 +37,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <boost/math/constants/constants.hpp>
 #include <boost/math/tools/precision.hpp>
@@ -271,8 +273,8 @@ int polySolveQuarticWithZero(T a, T b, T c, T offset, T roots[]) {
 }
 
 /**
- * @brief Solve for real roots of the quartic equation \f$x^4+ax^3+bx^2+cx=0\f$. The roots are returned in `x0`, `x1`, `x2`, and
- * `x3` and satisfied \f$x_0\leq x_1\leq x_2\leq x_3\f$. The function is based on `quartic_roots` from
+ * @brief Return the real roots of \f$x^4+ax^3+bx^2+cx+d=0\f$ in nondecreasing order.
+ * The function is based on `quartic_roots` from
  * `boost/math/tools/quartic_roots.hpp`.
  *
  * @param a \f$a\f$
@@ -285,7 +287,7 @@ int polySolveQuarticWithZero(T a, T b, T c, T offset, T roots[]) {
  */
 template <typename T>
 int polySolveQuartic(T a, T b, T c, T d, T roots[]) {
-    using std::sqrt;
+    using std::abs, std::fma, std::sqrt;
     if (d == 0.) {
         return polishQuarticRoot(a, b, c, d, roots, polySolveQuarticWithZero(a, b, c, T{0.}, roots));
     }
@@ -368,14 +370,58 @@ int polySolveQuartic(T a, T b, T c, T d, T roots[]) {
         }
         polishQuarticRoot(a, b, c, d, roots + 1, 1);
     }
-    const T prod_r2_r3 = d / (roots[0] * roots[1]);
-    const T neg_sum_r2_r3 = (prod_r2_r3 * (roots[0] + roots[1]) + c) / (roots[0] * roots[1]);
-    if (polySolveQuadratic(T{1.}, neg_sum_r2_r3, prod_r2_r3, roots + 2) == 0) {
-        if (roots[0] > roots[1]) {
-            std::swap(roots[0], roots[1]);
+    // (x^2 - S*x + P)(x^2 + H*x + Q) gives H = a+S = (P+Q-b)/S = (c+S*Q)/P.
+    // For a depressed quartic, H = S avoids dividing by a potentially tiny P.
+    const T sum_r0_r1 = roots[0] + roots[1];
+    const T prod_r0_r1 = roots[0] * roots[1];
+    T neg_sum_r2_r3 = a + sum_r0_r1;
+    // If P underflows, use P + Q = b + S*H instead of P*Q = d.
+    const T prod_r2_r3 = prod_r0_r1 != 0. ? d / prod_r0_r1 : fma(sum_r0_r1, neg_sum_r2_r3, b);
+    if (a != 0. && prod_r0_r1 != 0.) {
+        // Compare first-order absolute error estimates in units of roundoff. With one unit of
+        // relative error per polished root, P and Q accumulate up to 3 and 4 units respectively.
+        const T sum_error = abs(roots[0]) + abs(roots[1]) + abs(sum_r0_r1);
+        const T magnitude = abs(neg_sum_r2_r3);
+        const T error_a = sum_error + magnitude;
+        const T product_sum_error = 3. * abs(prod_r0_r1) + 4. * abs(prod_r2_r3) + abs(prod_r0_r1 + prod_r2_r3);
+        const T error_b = sum_r0_r1 == 0. ? std::numeric_limits<T>::infinity()
+                                          : (product_sum_error + magnitude * sum_error) / abs(sum_r0_r1) + 2. * magnitude;
+        const T error_c = abs(prod_r2_r3 / prod_r0_r1) * (sum_error + 4. * abs(sum_r0_r1)) + 5. * magnitude;
+        if (error_b < error_a && error_b <= error_c) {
+            neg_sum_r2_r3 = (prod_r0_r1 + prod_r2_r3 - b) / sum_r0_r1;
+        } else if (error_c < error_a) {
+            neg_sum_r2_r3 = fma(prod_r2_r3, sum_r0_r1, c) / prod_r0_r1;
         }
-        return 2;
     }
-    return polishQuarticRoot(a, b, c, d, roots, 4);
+    // When m^2 - Q loses at least half the working precision, shift Vieta's product to m = -H/2.
+    // In the shifted coordinate the roots sum to zero and their product is F(m) / ((m-r0)(m-r1)).
+    const T midpoint = -0.5 * neg_sum_r2_r3;
+    const T divisor = (midpoint - roots[0]) * (midpoint - roots[1]);
+    if (prod_r2_r3 > 0. && divisor != 0. &&
+        abs(fma(midpoint, midpoint, -prod_r2_r3)) <= boost::math::tools::root_epsilon<T>() * prod_r2_r3) {
+        // Compensated Horner evaluation tracks both the product and the addition roundoff.
+        T value = 1., error = 0.;
+        for (const T coefficient : {a, b, c, d}) {
+            const T product = value * midpoint;
+            const T sum = product + coefficient;
+            const T z = sum - product;
+            const T roundoff = (product - (sum - z)) + (coefficient - z);
+            error = fma(error, midpoint, fma(value, midpoint, -product) + roundoff);
+            value = sum;
+        }
+        const T half_gap_squared = -(value + error) / divisor;
+        if (half_gap_squared >= 0.) {
+            const T half_gap = sqrt(half_gap_squared);
+            roots[2] = midpoint - half_gap;
+            roots[3] = midpoint + half_gap;
+            return polishQuarticRoot(a, b, c, d, roots, 4);
+        }
+    } else if (polySolveQuadratic(T{1.}, neg_sum_r2_r3, prod_r2_r3, roots + 2) == 2) {
+        return polishQuarticRoot(a, b, c, d, roots, 4);
+    }
+    if (roots[0] > roots[1]) {
+        std::swap(roots[0], roots[1]);
+    }
+    return 2;
 }
 } // namespace sbody

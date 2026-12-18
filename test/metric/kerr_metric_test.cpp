@@ -13,6 +13,8 @@
 #define BOOST_TEST_MODULE kerr_metric_test
 
 #include <cmath>
+#include <limits>
+#include <tuple>
 
 #include <boost/test/included/unit_test.hpp>
 
@@ -101,10 +103,12 @@ boost::numeric::ublas::bounded_vector<double, 8> makePosition(double radius, dou
     return position;
 }
 
-// u_plus_1 and friends are protected members of Kerr; this test-local subclass only exposes them
+// Expose the protected radial integrals and horizon constants for comparison.
 class KerrProbe : public Kerr<double> {
   public:
     explicit KerrProbe(double spin) : Kerr<double>(spin) {}
+    using Kerr<double>::uFIntegral;
+    using Kerr<double>::uIntegral;
     double uPlus1() const { return u_plus_1_; }
     double uPlus() const { return u_plus_; }
     double uMinus1() const { return u_minus_1_; }
@@ -113,6 +117,102 @@ class KerrProbe : public Kerr<double> {
 };
 
 } // namespace
+
+BOOST_AUTO_TEST_CASE(TestKerrRadialMinoRoundTrip) {
+    constexpr double U_OBS = 1e-5, U_OBJ = 0.08;
+    // Both scattering and captured rays, including cubic, quartic and constant potentials.
+    for (const auto &[a, l, q2, turns] :
+         {std::tuple{0.9, -8., 9., true}, std::tuple{0.5, 7., 0., true}, std::tuple{0.9, -2., 0., false},
+          std::tuple{0.9, 1., 4., false}, std::tuple{0.9, 0.2, -0.3, false}, std::tuple{0.9, -0.1, -0.01, false},
+          std::tuple{0.5, 0.5, 0., false}, std::tuple{0., 0., 36., true}, std::tuple{0., 0., 0., false}}) {
+        BOOST_TEST_CONTEXT("a=" << a << ", l=" << l << ", q2=" << q2) {
+            const KerrProbe kerr(a);
+            double times[2]{}, plus[2]{}, minus[2]{}, second[2]{}, fourth[2]{};
+            BOOST_REQUIRE_EQUAL(kerr.uIntegral(a, a * a, kerr.uPlus1(), kerr.uMinus1(), kerr.uPlus(), kerr.uMinus(), l, l * l,
+                                               q2, 1. / U_OBS, U_OBS, U_OBJ, times[0], times[1], plus[0], plus[1], minus[0],
+                                               minus[1], second[0], second[1], fourth[0], fourth[1]),
+                                StatusCode::SUCCESS);
+            BOOST_CHECK_EQUAL(times[1] > 0., turns);
+            for (int j = 0; j <= int(turns); ++j) {
+                double u, du, p, m, i2, i4;
+                BOOST_REQUIRE_EQUAL(kerr.uFIntegral(l, q2, U_OBS, times[j], u, du, p, m, i2, i4), StatusCode::SUCCESS);
+                BOOST_CHECK_SMALL(u - U_OBJ, 1e-12);
+                BOOST_CHECK_EQUAL(du < 0., j == 1);
+                const double potential =
+                    1. + power2(u) * (a * a - l * l - q2 + u * (2. * (power2(a - l) + q2) - u * a * a * q2));
+                BOOST_CHECK_SMALL(du * du - potential, 1e-12);
+                BOOST_CHECK_SMALL(p - plus[j], 1e-11);
+                BOOST_CHECK_SMALL(m - minus[j], 1e-11);
+                BOOST_CHECK_SMALL(i2 - second[j], 1e-10);
+                BOOST_CHECK_SMALL(i4 - fourth[j], 1e-8);
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrRadialMinoTurningPoint) {
+    const KerrProbe kerr(0.9);
+    constexpr double U_OBS = 1e-5;
+    double t0, t1, p0, p1, m0, m1, s0, s1, f0, f1;
+    BOOST_REQUIRE_EQUAL(kerr.uIntegral(0.9, 0.81, kerr.uPlus1(), kerr.uMinus1(), kerr.uPlus(), kerr.uMinus(), -8., 64., 9.,
+                                       1. / U_OBS, U_OBS, 0.08, t0, t1, p0, p1, m0, m1, s0, s1, f0, f1),
+                        StatusCode::SUCCESS);
+    const double turn = 0.5 * (t0 + t1);
+    double u, du, p, m, i2, i4;
+    BOOST_REQUIRE_EQUAL(kerr.uFIntegral(-8., 9., U_OBS, 0., u, du, p, m, i2, i4), StatusCode::SUCCESS);
+    BOOST_CHECK_EQUAL(u, U_OBS);
+    BOOST_CHECK_GT(du, 0.);
+    for (double integral : {p, m, i2, i4}) {
+        BOOST_CHECK_EQUAL(integral, 0.);
+    }
+    BOOST_REQUIRE_EQUAL(kerr.uFIntegral(-8., 9., U_OBS, turn, u, du, p, m, i2, i4), StatusCode::SUCCESS);
+    BOOST_CHECK_SMALL(du, 1e-12);
+    BOOST_CHECK_SMALL(p - 0.5 * (p0 + p1), 1e-12);
+    BOOST_CHECK_SMALL(m - 0.5 * (m0 + m1), 1e-12);
+    BOOST_CHECK_SMALL(i2 - 0.5 * (s0 + s1), 1e-11);
+    BOOST_CHECK_SMALL(i4 - 0.5 * (f0 + f1), 1e-8);
+    const double u_turn = u, p_turn = p;
+    for (double h : {-1e-10, 1e-10}) {
+        BOOST_REQUIRE_EQUAL(kerr.uFIntegral(-8., 9., U_OBS, turn + h, u, du, p, m, i2, i4), StatusCode::SUCCESS);
+        BOOST_CHECK_LT(du * h, 0.);
+        BOOST_CHECK_SMALL(u - u_turn, 1e-14);
+        BOOST_CHECK_SMALL(p - p_turn + h / (1. - kerr.uPlus1() * u_turn), 1e-14);
+    }
+    BOOST_CHECK_EQUAL(kerr.uFIntegral(-8., 9., U_OBS, 3. * turn, u, du, p, m, i2, i4), StatusCode::DOMAIN_ERROR);
+    BOOST_CHECK_EQUAL(kerr.uFIntegral(1., 4., U_OBS, 1., u, du, p, m, i2, i4), StatusCode::FALL_INTO_BLACK_HOLE);
+    BOOST_CHECK_EQUAL(kerr.uFIntegral(1., 4., U_OBS, -1., u, du, p, m, i2, i4), StatusCode::INVALID_ARGUMENT);
+    BOOST_CHECK_EQUAL(kerr.uFIntegral(1., 4., U_OBS, std::numeric_limits<double>::quiet_NaN(), u, du, p, m, i2, i4),
+                      StatusCode::NUMERIC_ERROR);
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrRadialMinoPrincipalRay) {
+    // At q2 = -a^2 and l = 0, U = (1+a^2 u^2)^2. Check coincident and nearly coincident factors.
+    const KerrProbe kerr(0.5);
+    constexpr double U_OBS = 0.02, GAMMA = 0.2;
+    const double start = std::atan(0.5 * U_OBS), end = start + 0.5 * GAMMA;
+    const double expected = 2. * std::tan(end);
+    for (double q2 : {-0.25, -0.25 + 1e-14}) {
+        double u, du, p, m, i2, i4;
+        BOOST_REQUIRE_EQUAL(kerr.uFIntegral(0., q2, U_OBS, GAMMA, u, du, p, m, i2, i4), StatusCode::SUCCESS);
+        BOOST_CHECK_SMALL(u - expected, 1e-13);
+        BOOST_CHECK_SMALL(du - (1. + 0.25 * power2(expected)), 1e-13);
+        BOOST_CHECK_SMALL(i2 - std::log(std::sin(end) / std::sin(start)), 1e-13);
+        BOOST_CHECK_SMALL(i4 - (1. / U_OBS - 1. / expected - 0.25 * GAMMA), 1e-12);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrRadialMinoExtremal) {
+    // U = (1-u)^3 (1+3u). With y = sqrt(4/(1-u)-3), y' = 2 and y goes from 2 to 3.
+    const KerrProbe kerr(1.);
+    double u, du, p, m, i2, i4;
+    BOOST_REQUIRE_EQUAL(kerr.uFIntegral(2., 3., 3. / 7., 0.5, u, du, p, m, i2, i4), StatusCode::SUCCESS);
+    BOOST_CHECK_SMALL(u - 2. / 3., 1e-14);
+    BOOST_CHECK_SMALL(du - 1. / 3., 1e-14);
+    BOOST_CHECK_SMALL(p + 7. / 6., 1e-14);
+    BOOST_CHECK_SMALL(m - p, 1e-14);
+    BOOST_CHECK_SMALL(i2 - 0.5 - std::log(1.5), 1e-14);
+    BOOST_CHECK_SMALL(i4 - 5. / 3., 1e-14);
+}
 
 BOOST_AUTO_TEST_CASE(TestKerrMetricTensor) {
     for (const MetricReference &reference : METRIC_REFERENCE) {

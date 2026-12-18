@@ -12,6 +12,7 @@
 #pragma once
 
 #include <algorithm>
+#include <boost/math/special_functions/fpclassify.hpp>
 #include <cmath>
 #include <functional>
 
@@ -344,6 +345,7 @@ class Particle : public Object<T> {
         return this->metric_.normalizeTimelikeGeodesic(position_);
     }
     int integratorApply(T &t, T t1, T &h, std::size_t max_iteration = 10000) {
+        using boost::math::isfinite;
         using std::abs, std::copysign, std::isfinite, std::nextafter, std::sqrt;
         if (fixed_) {
             t = t1;

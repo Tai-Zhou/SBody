@@ -72,7 +72,7 @@ enum class HotspotDataIndex : size_t {
     APPARENT_ALPHA,
     APPARENT_BETA,
     DOPPLER_FACTOR,
-    LOOKBACK_TIME,
+    PHOTON_EMISSION_TIME,
     MAGNIFICATION,
     ENERGY,
     ANGULAR_MOMENTUM,
@@ -1658,7 +1658,7 @@ void bindHotspotModule(py::module_ &m) {
         .value("APPARENT_ALPHA", HotspotDataIndex::APPARENT_ALPHA)
         .value("APPARENT_BETA", HotspotDataIndex::APPARENT_BETA)
         .value("DOPPLER_FACTOR", HotspotDataIndex::DOPPLER_FACTOR)
-        .value("LOOKBACK_TIME", HotspotDataIndex::LOOKBACK_TIME)
+        .value("PHOTON_EMISSION_TIME", HotspotDataIndex::PHOTON_EMISSION_TIME)
         .value("MAGNIFICATION", HotspotDataIndex::MAGNIFICATION)
         .value("ENERGY", HotspotDataIndex::ENERGY)
         .value("ANGULAR_MOMENTUM", HotspotDataIndex::ANGULAR_MOMENTUM)

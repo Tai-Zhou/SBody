@@ -12,13 +12,18 @@
 #pragma once
 
 #include <numeric>
+#include <type_traits>
 
 #include "infra/status.hpp"
 #include "math/solver/system/nonlinear_system.hpp"
 
 namespace sbody {
-template <typename T, std::size_t N, typename Parameter>
-class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
+template <typename T, std::size_t N, typename Parameter,
+          template <typename, std::size_t, typename> class System = NonlinearSystemSolver>
+class GaussNewtonSolver : public System<T, N, Parameter> {
+    using Base = System<T, N, Parameter>;
+    static constexpr bool ANALYTIC = std::is_same_v<Base, NonlinearSystemAnalyticSolver<T, N, Parameter>>;
+
   protected:
     T trust_radius_;
     T epsilon_coefficient_;
@@ -29,17 +34,21 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
     boost::numeric::ublas::bounded_vector<T, N> gradient_;
     boost::numeric::ublas::bounded_matrix<T, N, N> jacobian_;
     boost::numeric::ublas::bounded_matrix<T, N, N> B_; // NOLINT
-    boost::numeric::ublas::permutation_matrix<std::size_t> permutation_;
+    boost::numeric::ublas::permutation_matrix<std::size_t> permutation_{N};
 
   public:
-    GaussNewtonSolver(int (*function)(const boost::numeric::ublas::bounded_vector<T, N> &,
-                                      boost::numeric::ublas::bounded_vector<T, N> &, Parameter &),
-                      Parameter &params)
-        : NonlinearSystemSolver<T, N, Parameter>(function, params), permutation_(N) {}
+    using Base::Base;
+
     int set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
         namespace ublas = boost::numeric::ublas;
         this->x_ = x;
-        if (int status = this->scaleX(); status != StatusCode::SUCCESS) {
+        int status;
+        if constexpr (ANALYTIC) {
+            status = this->eval(this->x_, this->f_, jacobian_);
+        } else {
+            status = this->scaleX();
+        }
+        if (status != StatusCode::SUCCESS) {
             return status;
         }
         const T x_norm = ublas::norm_2(this->x_);
@@ -72,11 +81,13 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
         gradient_ = ublas::prod(ublas::trans(jacobian_), this->f_);
         B_ = ublas::prod(ublas::trans(jacobian_), jacobian_);
         std::iota(permutation_.begin(), permutation_.end(), 0);
-        if (ublas::lu_factorize(jacobian_, permutation_) != StatusCode::SUCCESS) {
+        // Keep the accepted analytic columns intact through factorization and rejected trials.
+        auto work = jacobian_;
+        if (ublas::lu_factorize(work, permutation_) != StatusCode::SUCCESS) {
             return StatusCode::SINGULAR_MATRIX;
         }
         this->dx_ = -this->f_;
-        ublas::lu_substitute(jacobian_, permutation_, this->dx_);
+        ublas::lu_substitute(work, permutation_, this->dx_);
         T dx_norm = ublas::norm_2(this->dx_);
         if (dx_norm > trust_radius_) {
             this->dx_ *= trust_radius_ / dx_norm;
@@ -84,7 +95,12 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
         }
         x_trial_ = this->x_ + this->dx_;
         bool scaled = false;
-        if (status = this->scaleX(x_trial_, f_trial_, scaled); status != StatusCode::SUCCESS) {
+        if constexpr (ANALYTIC) {
+            status = this->eval(x_trial_, f_trial_, work);
+        } else {
+            status = this->scaleX(x_trial_, f_trial_, scaled);
+        }
+        if (status != StatusCode::SUCCESS) {
             return status;
         }
         if (scaled) {
@@ -102,6 +118,13 @@ class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
             // x_trial_ is better than x_
             this->x_ = x_trial_;
             this->f_ = f_trial_;
+            if constexpr (ANALYTIC) {
+                for (std::size_t j = 0; j < N; ++j) {
+                    if (this->analytic_columns_[j]) {
+                        ublas::column(jacobian_, j) = ublas::column(work, j);
+                    }
+                }
+            }
             f_norm_square_ = f_trial_norm_square;
             return StatusCode::SUCCESS;
         }

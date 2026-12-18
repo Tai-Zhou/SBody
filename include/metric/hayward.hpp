@@ -19,7 +19,7 @@ class Hayward : public Metric<T> {
   protected:
     const T a_, a2_, a4_;
     const T sqrt_delta_a2_;
-    const T u_plus_1, u_plus, u_minus_1, u_minus, u_r;
+    const T u_plus_1_, u_plus_, u_minus_1_, u_minus_, u_r_;
     const T alpha_, beta_, g_;
 
   public:

@@ -19,7 +19,7 @@ namespace sbody {
 template <typename T>
 class ReissnerNordstrom : public Metric<T> {
   protected:
-    const T r_Q_, r_Q2_, r_Q4_;
+    const T r_Q_, r_Q2_, r_Q4_; // NOLINT
 
   public:
     ReissnerNordstrom(T charge)
