@@ -1,22 +1,40 @@
 # SBody
 
 SBody computes stellar orbits and traces light in black hole spacetimes.
-Run the command-line program to sample an orbit, use `sbopy` to analyze
-observations in Python, or call the C++ library directly.
+Use it to predict where a star appears on a distant observer's screen
+and how its light changes along the orbit.
 
-- [Getting started](getting_started.md) covers installation and a first orbit.
-- [Spacetime metrics](physics/metrics.md) explains the coordinate and unit conventions.
-- [Flux and magnification](physics/observables.md) connects the source spectrum to the measured flux.
-- [Interpolation](numerical_methods/interpolation.md) describes how to sample states between integration steps.
-- [C++ reference](cpp/index.rst) connects the models to their implementations.
+## Run an example
+
+- [Build the command-line program](getting_started.md) and
+  [sample a stellar orbit](getting_started.md#sample-orbit) in Schwarzschild
+  spacetime. The example writes 100 samples to a CSV file.
+- [Enable the Python bindings](getting_started.md#python-bindings)
+  and [trace a photon](getting_started.md#trace-photon) with `sbopy.fast_trace`
+  to find its emission time and screen coordinates.
+
+## Interpret the results
+
+The [physics and numerics guide](methods.md) connects the orbit output to
+the equations used in the calculation.
+
+- Check the [units and coordinate conventions](physics/metrics.md) for a metric.
+- Calculate [observed flux](physics/observables.md) from the source spectrum,
+  frequency shift, and magnification.
+- [Interpolate an orbit](numerical_methods/interpolation.md) across the
+  azimuthal branch cut.
+
+## Work with the C++ library
+
+Browse the [C++ API reference](cpp/index.rst) or go directly to the classes
+that define the [spacetime](cpp/metric.rst), evolve the
+[orbit](cpp/object.rst), and [trace light to the observer](cpp/view.rst).
 
 ```{toctree}
 :hidden:
 :maxdepth: 2
 
 getting_started
-physics/metrics
-physics/observables
-numerical_methods/interpolation
+methods
 cpp/index
 ```

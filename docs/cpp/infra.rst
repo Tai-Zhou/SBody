@@ -1,5 +1,5 @@
-Logging and status
-==================
+Infrastructure
+==============
 
 Execution context
 -----------------
@@ -15,10 +15,14 @@ Status codes
 
 .. doxygenfunction:: sbody::toString
 
+.. doxygenvariable:: sbody::INTERRUPTED_EXIT_CODE
+
 Logging
 -------
 
 .. doxygenenum:: sbody::LogLevel
+
+.. doxygenfunction:: sbody::formatScalar
 
 .. doxygenclass:: sbody::Logger
    :members:

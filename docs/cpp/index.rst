@@ -1,18 +1,40 @@
-C++ reference
-=============
+C++ API reference
+=================
 
-Start with the configuration and units for a calculation. Metrics determine
-the equations of motion, objects represent the sources, and views project
-their light onto the observer's screen.
+Browse by topic below, or look up a symbol in the :ref:`alphabetical index <genindex>`.
+Most declarations are in the ``sbody`` namespace.
+
+Foundations
+-----------
+
+- :doc:`infra` — inspect status codes, configure logging, and report progress.
+- :doc:`math` — select scalar precision, transform coordinates,
+  :ref:`interpolate states <cpp-interpolation>`, and solve equations.
+- :doc:`unit` — convert between physical and geometrized units for a given central mass.
+
+Model an observation
+--------------------
+
+- :doc:`metric` — choose a spacetime model and look up the shared
+  :cpp:class:`sbody::Metric` interface.
+- :doc:`object` — work with particles, stars, hotspots, and disks.
+- :doc:`view` — trace photon paths, find screen coordinates, and compute flux.
+
+Run a calculation
+-----------------
+
+- :doc:`file` — write samples in CSV or NumPy format.
+- :doc:`config` — configure an orbit or run a benchmark.
 
 .. toctree::
-   :maxdepth: 1
+   :hidden:
+   :maxdepth: 2
 
-   config
+   infra
+   math
    unit
    metric
    object
    view
-   math
    file
-   infra
+   config

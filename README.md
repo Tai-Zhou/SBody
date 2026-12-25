@@ -2,6 +2,10 @@
 
 [![CMake](https://github.com/Tai-Zhou/SBody/actions/workflows/cmake.yml/badge.svg)](https://github.com/Tai-Zhou/SBody/actions/workflows/cmake.yml)
 
+SBody computes stellar orbits and traces light in black hole spacetimes.
+Read the [SBody documentation](https://tai-zhou.github.io/SBody/) for build
+instructions, examples, and the C++ reference.
+
 The "S" in the name of SBody stands for "Small", "Some", and "Speed".
 
 - [Library \& Tool](#library--tool)

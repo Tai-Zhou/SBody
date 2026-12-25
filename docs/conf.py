@@ -13,6 +13,10 @@ myst_enable_extensions = ["dollarmath"]
 exclude_patterns = ["agents", "AGENTS.md", "**/AGENTS.md", "Thumbs.db", ".DS_Store"]
 
 html_theme = "pydata_sphinx_theme"
+html_theme_options = {
+    "github_url": "https://github.com/Tai-Zhou/SBody",
+    "logo": {"text": project},
+}
 html_show_sourcelink = False
 
 breathe_projects = {"SBody": "../doxygen"}

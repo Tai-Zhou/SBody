@@ -1,80 +1,14 @@
 Metrics
 ========
 
-Model selection
----------------
+Start with :cpp:func:`sbody::createMetric` to select a model and
+:cpp:class:`sbody::Metric` for the operations shared by all models.
+See :doc:`/physics/metrics` for units and coordinate conventions.
 
-.. doxygenenum:: sbody::MetricType
+.. toctree::
+   :maxdepth: 1
 
-.. doxygenstruct:: sbody::MetricParameters
-   :members:
-   :undoc-members:
-
-.. doxygenfunction:: sbody::getMetricType
-
-.. doxygenfunction:: sbody::createMetric
-
-Dynamics
---------
-
-See :ref:`met-04` for the metric and angular conventions used in coordinate differences.
-
-.. doxygenenum:: sbody::TimeSystem
-
-.. doxygenenum:: sbody::DynamicalSystem
-
-.. doxygenenum:: sbody::MotionMode
-
-.. doxygenclass:: sbody::Metric
-   :members:
-   :undoc-members:
-
-Post-Newtonian models
----------------------
-
-.. doxygenclass:: sbody::PostNewtonian
-   :members:
-   :undoc-members:
-
-.. doxygenclass:: sbody::PN1
-   :members:
-   :undoc-members:
-
-Schwarzschild and Reissner–Nordström
-------------------------------------
-
-.. doxygenclass:: sbody::Schwarzschild
-   :members:
-   :undoc-members:
-
-.. doxygenclass:: sbody::ReissnerNordstrom
-   :members:
-   :undoc-members:
-
-Kerr and related metrics
-------------------------
-
-.. doxygenclass:: sbody::Kerr
-   :members:
-   :undoc-members:
-
-.. doxygenclass:: sbody::KerrNewman
-   :members:
-   :undoc-members:
-
-.. doxygenclass:: sbody::KerrTaubNUT
-   :members:
-   :undoc-members:
-
-.. doxygenclass:: sbody::KerrNewmanTaubNUT
-   :members:
-   :undoc-members:
-
-Other declarations
-------------------
-
-The metric factory does not currently expose the Hayward model.
-
-.. doxygenclass:: sbody::Hayward
-   :members:
-   :undoc-members:
+   metric/interface
+   metric/post_newtonian
+   metric/schwarzschild
+   metric/kerr

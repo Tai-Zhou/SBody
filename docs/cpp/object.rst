@@ -32,3 +32,13 @@ Accretion disks
 .. doxygenclass:: sbody::NovikovThorneDisk
    :members:
    :undoc-members:
+
+Vector and matrix aliases
+-------------------------
+
+The header ``object/object.hpp`` defines these fixed-size Boost.uBLAS
+aliases in the global namespace.
+
+.. doxygentypedef:: bounded_vector
+
+.. doxygentypedef:: bounded_matrix

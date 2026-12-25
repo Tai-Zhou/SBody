@@ -12,6 +12,7 @@ cmake --build build --target sbody
 ./build/sbody --version
 ```
 
+(sample-orbit)=
 ## Sample a stellar orbit
 
 Run a one-hour Schwarzschild calculation with the default orbital elements.
@@ -39,6 +40,7 @@ of 36 seconds. If ray tracing fails, the last five fields contain `NaN`.
 Use `./build/sbody --help` to inspect the available options.
 See [Spacetime metrics](physics/metrics.md) for the internal units.
 
+(python-bindings)=
 ## Enable Python bindings
 
 The default build enables `sbopy`. Use uv and a Python 3.14 environment with
@@ -52,6 +54,7 @@ cmake --build build --target sbopy
 PYTHONPATH=build/python uv run python -c "import sbopy; print(sbopy.__version__)"
 ```
 
+(trace-photon)=
 ### Trace a photon
 
 Start Python with `PYTHONPATH=build/python uv run python`.
