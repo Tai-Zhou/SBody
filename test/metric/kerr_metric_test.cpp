@@ -1,13 +1,7 @@
 /**
- * @file kerr_metric_test.cpp
- * @author Tai Zhou
+ * @file
  * @brief Numerical comparison for MET-01/MET-02/MET-08 and the ORB-06/ORB-07 positive-rate
  *        guard; reference values come from sympy via formulas/met/metric.py
- * @version 0.1
- * @date 2026-10-14
- *
- * @copyright Copyright (c) 2026
- *
  */
 
 #define BOOST_TEST_MODULE kerr_metric_test

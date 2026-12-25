@@ -1,12 +1,6 @@
 /**
- * @file kerr.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Kerr geodesics, conserved quantities and photon tracing using Mino time.
  */
 
 #pragma once
@@ -484,12 +478,24 @@ class Kerr : public Metric<T> {
 
     /**
      * @brief Invert the radial Mino integral from an initially inward observer ray.
+     * @param l Axial angular momentum per unit energy, `L_z/E`.
+     * @param q2 Normalized Carter constant, `Q/E^2`.
+     * @param u_obs Inverse observer radius, `1/r_obs`.
      * @param gamma Nonnegative elapsed Mino time, in the same convention as uIntegral.
-     * @param du_dgamma Signed du/dgamma, positive up to the outer radial turn.
-     * @param u_integral_end Endpoint before applying the first-order correction delta_gamma.
-     * @param I_u_plus Integral of -1/(1-r_plus*u) over gamma.
-     * @param I_u_minus Integral of -1/(1-r_minus*u) over gamma.
-     * @param I_double Integral of 1/(1-u)^2 when needed for the azimuth of an extremal Kerr ray, zero otherwise.
+     * @param[out] u_f Inverse radius reached at the requested Mino time.
+     * @param[out] du_dgamma Signed du/dgamma, positive up to the outer radial turn.
+     * @param[out] r_roots Real roots of the radial polynomial in `r`, in ascending order.
+     * @param[out] root_num Number of entries used in r_roots, zero if root finding was skipped.
+     * @param[out] m Real part of the first complex conjugate pair, when present.
+     * @param[out] quadratic1 Squared modulus of either root in the first conjugate pair, if present.
+     * @param[out] quadratic2 Squared modulus of either root in the second conjugate pair, if present.
+     * @param[out] u_turn Inverse outer turning radius, or the inverse horizon radius if no exterior turn exists.
+     *                    Remains zero when the solution bypasses root finding.
+     * @param[out] u_integral_end Endpoint before applying the first-order correction delta_gamma.
+     * @param[out] delta_gamma Requested Mino time minus the radial integral evaluated at u_integral_end.
+     * @param[out] I_u_plus Integral of -1/(1-r_plus*u) over gamma.
+     * @param[out] I_u_minus Integral of -1/(1-r_minus*u) over gamma.
+     * @param[out] I_double Integral of 1/(1-u)^2 when needed for the azimuth of an extremal Kerr ray, zero otherwise.
      */
     int radialInverseIntegral(T l, T q2, T u_obs, T gamma, T &u_f, T &du_dgamma, std::array<T, 4> &r_roots, int &root_num, T &m,
                               T &quadratic1, T &quadratic2, T &u_turn, T &u_integral_end, T &delta_gamma, T &I_u_plus,
@@ -1757,6 +1763,10 @@ class Kerr : public Metric<T> {
 
     /// X = -L_z/(E sin(theta_obs)), Y = p_theta_obs/E. The third Jacobian column is the
     /// backward Cartesian tangent. Only the most recent successful evaluation can be completed.
+    /// @param xy_gamma Screen parameters X and Y and elapsed Mino time.
+    /// @param[out] residual Cartesian endpoint minus target.
+    /// @param[out] jacobian If non-null, receives the tangent in column 2 only.
+    /// @param[in,out] params Tracing inputs and cached integrals for the current ray.
     static int photonPositionResidual(const Vector &xy_gamma, Vector &residual, Matrix *jacobian,
                                       KerrFastTraceParameters<T> &params) try {
         namespace ublas = boost::numeric::ublas;
@@ -2052,6 +2062,21 @@ class Kerr : public Metric<T> {
     }
 
     /// Legacy fixed-radius solver off the equatorial plane. Both entries use the same strict equatorial path.
+    /// @param r_observer Observer radius.
+    /// @param theta_observer Observer polar angle.
+    /// @param sin_theta_observer Sine of the observer polar angle.
+    /// @param cos_theta_observer Cosine of the observer polar angle.
+    /// @param r_object Target radius.
+    /// @param theta_object Target polar angle.
+    /// @param phi_object Target azimuth.
+    /// @param object Target state.
+    /// @param[out] alpha Horizontal screen coordinate.
+    /// @param[out] beta Vertical screen coordinate.
+    /// @param[out] photon Photon state at emission.
+    /// @param[out] photon_emission_time Emission coordinate time.
+    /// @param absolute_accuracy Absolute tracing tolerance.
+    /// @param relative_accuracy Relative tolerance passed to the shared tracing path.
+    /// @param infra_context Runtime context for tracing.
     int fastTrace2D(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                     const T r_object, const T theta_object, const T phi_object,
                     [[maybe_unused]] const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,

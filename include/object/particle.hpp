@@ -1,12 +1,6 @@
 /**
- * @file particle.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Orbit initialization and evolution for particles, stars and emitting hotspots.
  */
 
 #pragma once
@@ -26,10 +20,7 @@
 #include "object/object.hpp"
 
 namespace sbody {
-/**
- * @brief
- *
- */
+/// Evolve a particle in a prescribed spacetime.
 template <typename T>
 class Particle : public Object<T> {
   protected:
@@ -48,11 +39,14 @@ class Particle : public Object<T> {
 
   public:
     /**
-     * @brief Construct a new star object
+     * @brief Construct a particle and configure its orbit integrator.
      *
-     * @param metric
-     * @param radius radius
-     * @param fixed whether the position of the star is fixed
+     * @param metric Spacetime metric governing the motion.
+     * @param time Time variable used for integration.
+     * @param coordinate Lagrangian or Hamiltonian representation of the state.
+     * @param absolute_accuracy Absolute error tolerance for each integration step.
+     * @param relative_accuracy Relative error tolerance for each integration step.
+     * @param fixed Whether to hold the particle at a fixed position.
      */
     Particle(const Metric<T> &metric, TimeSystem time, DynamicalSystem coordinate, T absolute_accuracy, T relative_accuracy,
              bool fixed = false)
@@ -466,25 +460,13 @@ class Particle : public Object<T> {
     }
     int normalize() { return this->metric_.normalizeTimelikeGeodesic(position_); }
 
-    /**
-     * @brief Check if the star hit by the photon
-     *
-     * @param current
-     * @param last
-     * @return bool
-     */
+    /// Always return false for a point particle.
     bool hit(const boost::numeric::ublas::bounded_vector<T, 8> &current,
              const boost::numeric::ublas::bounded_vector<T, 8> &last) const override {
         return false;
     }
 
-    /**
-     * @brief Return the photon energy in the local rest frame of the particle.
-     *
-     * @param photon
-     * @param photon_time
-     * @return T
-     */
+    /// @copydoc Object::photonEnergy
     T photonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &photon, TimeSystem photon_time) const override {
         return this->metric_.photonEnergy(position_, photon, time_, photon_time);
     }
@@ -563,11 +545,11 @@ class Hotspot : public Particle<T> {
         return luminosity_ * exp(-0.5 * power2((intrinsic_time - luminosity_mu_) / luminosity_sigma_));
     }
     /**
-     * @brief Return the frequency-shifted spectral density
-     * \f$L_\nu(\nu_\text{obs}/g)=L_\nu g^\alpha\f$ for \f$L_\nu\propto\nu^{-\alpha}\f$.
+     * @brief Evaluate the source spectrum at the emitted frequency.
      *
-     * The remaining \f$g^3\f$ beaming factor is included in the magnification computed by
-     * \f$View::Magnification\f$.
+     * @param t Proper time when integrating in `TAU` mode. In `T` mode the state supplies proper time.
+     * @param doppler_factor Observed frequency divided by emitted frequency.
+     * @return Frequency-shifted spectral density before applying magnification.
      */
     // [OBS-04] formulas/obs/obs.py
     T spectralDensity(T t, T doppler_factor) const {

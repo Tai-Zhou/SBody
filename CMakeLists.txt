@@ -47,7 +47,24 @@ if(DOXYGEN_FOUND)
     set(DOXYGEN_GENERATE_LATEX NO)
     set(DOXYGEN_GENERATE_XML YES)
     set(DOXYGEN_XML_OUTPUT .)
+    set(DOXYGEN_PREDEFINED "SBODY_PRECISION=${SBODY_PRECISION}")
+    # Check existing documentation without requiring comments on every symbol.
+    set(DOXYGEN_WARN_IF_UNDOCUMENTED NO)
+    set(DOXYGEN_WARN_AS_ERROR FAIL_ON_WARNINGS)
     doxygen_add_docs(docs "${PROJECT_SOURCE_DIR}/include")
+
+    # Tell Sphinx which extension belongs to this XML build without building it.
+    set(SBODY_DOC_MODULE "")
+    if(WITH_PYTHON AND NOT BUILD_DOC_ONLY)
+        set(SBODY_DOC_MODULE "$<TARGET_FILE:sbopy>")
+    endif()
+    file(GENERATE OUTPUT "${PROJECT_BINARY_DIR}/sbopy-$<CONFIG>.txt" CONTENT "${SBODY_DOC_MODULE}")
+    add_custom_command(TARGET docs POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${PROJECT_BINARY_DIR}/sbopy-$<CONFIG>.txt" "${DOXYGEN_OUTPUT_DIRECTORY}/sbopy.txt"
+        VERBATIM
+    )
+
     if(BUILD_DOC_ONLY)
         return()
     endif()

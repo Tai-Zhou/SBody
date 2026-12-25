@@ -1,3 +1,8 @@
+/**
+ * @file
+ * @brief Comparison of hotspot arrival-time matching methods in Kerr spacetime.
+ */
+
 #define BOOST_TEST_MODULE hotspot_arrival_test
 
 #include <array>

@@ -1,12 +1,6 @@
 /**
- * @file fade.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Smoothstep interpolation with selectable endpoint continuity.
  */
 
 #pragma once
@@ -16,6 +10,8 @@
 #include <boost/numeric/ublas/vector.hpp>
 
 namespace sbody {
+/// @throws std::invalid_argument If x lies outside the closed interval between x0 and x1.
+/// @throws std::out_of_range If the endpoints differ and the requested continuity order exceeds three.
 template <typename T, std::size_t N>
 T smoothstep(T x, T x0, T x1, std::size_t continuity_order) {
     if (x0 == x1) {

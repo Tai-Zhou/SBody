@@ -1,12 +1,6 @@
 /**
- * @file novikov_thorne_disk.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Disk boundaries and photon intersection checks for the Novikov-Thorne model.
  */
 
 #pragma once

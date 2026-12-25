@@ -1,13 +1,7 @@
 /**
- * @file inertial_frame_test.cpp
- * @author Tai Zhou
+ * @file
  * @brief Numerical comparison for MET-05; reference values come from sympy via
  *        formulas/met/metric.py
- * @version 0.1
- * @date 2026-10-14
- *
- * @copyright Copyright (c) 2026
- *
  */
 
 #define BOOST_TEST_MODULE inertial_frame_test

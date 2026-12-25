@@ -1,12 +1,6 @@
 /**
- * @file progress.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Progress bars for individual and concurrent calculations.
  */
 
 #pragma once
@@ -22,10 +16,7 @@
 #include <indicators/dynamic_progress.hpp>
 
 namespace sbody {
-/**
- * @brief
- *
- */
+/// Manage progress bars for concurrent calculations.
 class ProgressBar : public indicators::DynamicProgress<indicators::BlockProgressBar> {
   private:
     using indicators::DynamicProgress<indicators::BlockProgressBar>::push_back;
@@ -53,10 +44,10 @@ class ProgressBar : public indicators::DynamicProgress<indicators::BlockProgress
 
     void tick(int index);
     /**
-     * @brief Set the Progress object
+     * @brief Update a progress bar.
      *
-     * @param index
-     * @param progress
+     * @param index Index of the bar in the container.
+     * @param progress Completion percentage.
      */
     void setProgress(int index, double progress);
     /**

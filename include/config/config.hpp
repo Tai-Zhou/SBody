@@ -1,12 +1,6 @@
 /**
- * @file config.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-15
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Runtime options and metric selection for orbit calculations.
  */
 
 #pragma once

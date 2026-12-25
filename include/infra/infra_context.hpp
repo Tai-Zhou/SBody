@@ -1,12 +1,6 @@
 /**
- * @file infra_context.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-04-08
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Shared logging, output and progress settings for calculations.
  */
 
 #pragma once

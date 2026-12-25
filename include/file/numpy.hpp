@@ -1,12 +1,6 @@
 /**
- * @file numpy.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief NumPy array output with a fixed shape per sample.
  */
 
 #pragma once
@@ -18,10 +12,7 @@
 #include "file/writer.hpp"
 
 namespace sbody {
-/**
- * @brief
- *
- */
+/// Write fixed-shape rows to a NumPy array.
 class NumPy : public Writer {
   private:
     static constexpr std::size_t MAX_ELEMENT_COUNT = std::size_t{1} << 30;
@@ -46,8 +37,12 @@ class NumPy : public Writer {
     /**
      * @brief Construct a new NumPy object
      *
-     * @param file_path
-     * @param dimension
+     * @param file_path Output path.
+     * @param dimension Shape of a single row.
+     * @throws std::invalid_argument If the filename is invalid or any dimension is zero.
+     * @throws std::length_error If the row or shape exceeds the element or header capacity.
+     * @throws std::filesystem::filesystem_error If the output path or directory cannot be prepared.
+     * @throws std::ios_base::failure If opening the temporary file or writing the header fails.
      */
     NumPy(std::filesystem::path &&file_path, std::vector<std::size_t> &&dimension);
     void save(const double data[], std::size_t length) override;

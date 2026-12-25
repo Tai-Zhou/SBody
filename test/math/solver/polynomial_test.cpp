@@ -1,12 +1,6 @@
 /**
- * @file polynomial_test.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-03
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Tests of real polynomial roots, including repeated roots and degenerate cases.
  */
 
 #define BOOST_TEST_MODULE polynomial_test

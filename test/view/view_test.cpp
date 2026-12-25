@@ -1,12 +1,6 @@
 /**
- * @file view_test.cpp
- * @author Tai Zhou
+ * @file
  * @brief Cross-check Schwarzschild/Kerr fastTrace against the numerical View::traceToPlane path
- * @version 0.1
- * @date 2026-10-21
- *
- * @copyright Copyright (c) 2026
- *
  */
 
 #define BOOST_TEST_MODULE view_test

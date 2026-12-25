@@ -1,12 +1,6 @@
 /**
- * @file TestUtility.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2024-02-21
- *
- * @copyright Copyright (c) 2024
- *
+ * @file
+ * @brief Tests of nonlinear solvers, Jacobian evaluation and trust-region steps.
  */
 
 #define BOOST_TEST_MODULE TestUtility

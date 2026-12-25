@@ -1,14 +1,16 @@
 /**
- * @file polynomial.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
+ * @file
+ * @brief Real roots of quadratic, cubic and quartic polynomials and refinement of candidate roots.
  *
- * @copyright Copyright (c) 2026
+ * - `polySolveCubic` is based on Boost.Math's `cubic_roots` in `boost/math/tools/cubic_roots.hpp`.
+ *   For `polishCubicRoot`, see the root polishing step inside `cubic_roots`.
+ * - `polySolveQuartic` is based on Boost.Math's `quartic_roots` in `boost/math/tools/quartic_roots.hpp`.
+ *   For `polishQuarticRoot`, see `detail::polish_and_sort` in the same header.
  *
- * The function polySolveCubic is based on `cubic_roots` from `boost/math/tools/cubic_roots.hpp`.
- * The function polySolveQuartic is based on `quartic_roots` from `boost/math/tools/quartic_roots.hpp`.
+ * SBody repeats refinement with a Newton fallback and accepts updates only when the absolute residual decreases.
+ *
+ * Both Boost implementations carry the following notice.
+ * (C) Copyright Nick Thompson 2021.
  *
  * Boost Software License - Version 1.0 - August 17th, 2003
  *
@@ -274,17 +276,14 @@ int polySolveQuarticWithZero(T a, T b, T c, T offset, T roots[]) {
 }
 
 /**
- * @brief Return the real roots of \f$x^4+ax^3+bx^2+cx+d=0\f$ in nondecreasing order.
- * The function is based on `quartic_roots` from
- * `boost/math/tools/quartic_roots.hpp`.
+ * @brief Solve `x^4 + a*x^3 + b*x^2 + c*x + d = 0` using a method based on Boost's `quartic_roots`.
  *
- * @param a \f$a\f$
- * @param b \f$b\f$
- * @param c \f$c\f$
- * @param d \f$d\f$
- * @param roots
- *
- * @return number of real roots
+ * @param a Cubic coefficient.
+ * @param b Quadratic coefficient.
+ * @param c Linear coefficient.
+ * @param d Constant term.
+ * @param[out] roots Buffer for up to four real roots in nondecreasing order.
+ * @return Number of real roots written.
  */
 template <typename T>
 int polySolveQuartic(T a, T b, T c, T d, T roots[]) {

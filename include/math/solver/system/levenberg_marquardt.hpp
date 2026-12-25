@@ -1,12 +1,6 @@
 /**
- * @file levenberg_marquardt.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Levenberg-Marquardt iteration for nonlinear systems.
  */
 
 #pragma once

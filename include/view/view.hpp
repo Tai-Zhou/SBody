@@ -1,12 +1,6 @@
 /**
- * @file View.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2022-07-25
- *
- * @copyright Copyright (c) 2022
- *
+ * @file
+ * @brief Observer frames, photon trajectories, magnification and shadow boundaries.
  */
 
 #pragma once
@@ -94,17 +88,17 @@ class View {
     const T r_;
     /// Square of the distance to the center black hole
     const T r2_;
-    /// Angle between the observer and the \f$z\f$ axis, \f$\theta\f$.
+    /// Observer polar angle relative to the z axis.
     const T theta_;
-    /// \f$\sin\theta\f$
+    /// Sine of the observer polar angle.
     const T sin_theta_;
-    /// \f$\cos\theta\f$
+    /// Cosine of the observer polar angle.
     const T cos_theta_;
-    /// Rotational angle of the coordiante of the view, \f$\iota\f$.
+    /// Screen rotation angle in radians.
     const T iota_;
-    /// \f$\sin\iota\f$
+    /// Sine of the screen rotation angle.
     const T sin_iota_;
-    /// \f$\cos\iota\f$
+    /// Cosine of the screen rotation angle.
     const T cos_iota_;
     /// Position and velocity of the observer.
     boost::numeric::ublas::bounded_vector<T, 8> position_;
@@ -117,11 +111,14 @@ class View {
 
   public:
     /**
-     * @brief Constructor
+     * @brief Set up the observer and the orientation of the screen.
      *
-     * @param r Distance to the black hole
-     * @param theta Angle between the observer and the \f$z\f$ axis, \f$\theta\f$.
-     * @param iota Rotational angle of the coordiante of the view, \f$\iota\f$.
+     * @param metric Spacetime metric for the observer and photon rays.
+     * @param r Observer radius.
+     * @param theta Observer polar angle in radians.
+     * @param iota Screen rotation angle in radians.
+     * @param v_alpha Observer transverse velocity along the horizontal screen axis.
+     * @param v_beta Observer transverse velocity along the vertical screen axis.
      */
     View(const Metric<T> &metric, T r, T theta, T iota, T v_alpha = 0.0, T v_beta = 0.0)
         : metric_(metric), r_(r), r2_(r * r), theta_(mapTheta(theta)), sin_theta_(sinTheta(theta_)),
@@ -170,12 +167,12 @@ class View {
      * @brief Initialize a future-directed photon with unit energy in the observer frame.
      * The unrotated local screen has axes -e_phi and +e_theta and focal length r.
      *
-     * @param photon 8 dimensional vector
-     * @param photon_time initial coordinate time, t_obs = r_obs.
+     * @param[out] photon Initial photon state at the observer.
+     * @param[out] photon_time Initial coordinate time, t_obs = r_obs.
      * @param alpha x position of the target in the observer's view.
      * @param beta y position of the target in the observer's view.
      * @param dynamics Global representation of the returned T-system state.
-     * @return status
+     * @return `StatusCode::SUCCESS` or the first initialization error.
      */
     int initializePhoton(boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T alpha, T beta,
                          DynamicalSystem dynamics = DynamicalSystem::LAGRANGIAN) const {
@@ -210,6 +207,11 @@ class View {
 
     /// Project a received T-system state onto the unrotated screen of initializePhoton.
     /// The returned local energy retains the input affine scale.
+    /// @param photon_observer Photon state at reception.
+    /// @param[out] alpha Horizontal screen coordinate.
+    /// @param[out] beta Vertical screen coordinate.
+    /// @param[out] observer_photon_energy Energy measured by the observer.
+    /// @param dynamics Representation of the received state.
     int photonOnScreen(const boost::numeric::ublas::bounded_vector<T, 8> &photon_observer, T &alpha, T &beta,
                        T &observer_photon_energy, DynamicalSystem dynamics = DynamicalSystem::LAGRANGIAN) const {
         using std::isfinite;
@@ -234,14 +236,17 @@ class View {
     }
 
     /**
-     * @brief
+     * @brief Trace a photon from the object to the observer.
      *
-     * @param position 8 dimensional vector
-     * @param object_time time system of the object
-     * @param record position to save the observational values
-     * @param calculate_magnification switch of the magnification calculation
-     * @param fast_trace switch of the fast trace
-     * @return status
+     * @param position Eight-component state of the emitting object.
+     * @param object_time Time variable used by the object state.
+     * @param[out] record Screen coordinates, Doppler factor, emission time and magnification, in that order.
+     * @param absolute_accuracy Absolute tolerance for ray tracing.
+     * @param relative_accuracy Relative tolerance for ray tracing.
+     * @param calculate_magnification Whether to compute magnification. If false, the last entry remains NaN.
+     * @param fast_trace_only If true, return a fast-tracing failure without attempting numerical integration.
+     * @param infra_context Runtime context for tracing and diagnostics.
+     * @return `StatusCode::SUCCESS` or the first error from tracing or magnification.
      */
     int trace(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem object_time,
               boost::numeric::ublas::bounded_vector<T, 5> &record, T absolute_accuracy, T relative_accuracy,
@@ -381,8 +386,8 @@ class View {
      * @param propagation_time positive coordinate time from the target to the observer
      * @param absolute_accuracy absolute integration accuracy
      * @param relative_accuracy relative integration accuracy
-     * @param results output photon path
-     * @return status
+     * @param[out] results Photon path, replaced on success.
+     * @return `StatusCode::SUCCESS` or a path integration error.
      */
     int photonPath(const boost::numeric::ublas::bounded_vector<T, 8> &target_photon, T propagation_time, T absolute_accuracy,
                    T relative_accuracy, std::vector<PhotonPathPoint<T>> &results) const {
@@ -460,9 +465,10 @@ class View {
      * @brief Trace back to a specified coordinate time and evaluate the Cartesian endpoint minus the target.
      *
      * @param alpha_beta_time Screen coordinates and integration time in [t_final_, r_], with the observer at r_.
-     * @param residual Cartesian position residual in x, y, z order.
-     * @param jacobian If non-null, receives the Cartesian coordinate velocity in column 2 only.
-     * @param params On success, stores the Hamiltonian endpoint and time relative to the observer, even for a miss.
+     * @param[out] residual Cartesian position residual in x, y, z order.
+     * @param[out] jacobian If non-null, receives the Cartesian coordinate velocity in column 2 only.
+     * @param[in,out] params Tracing inputs. On success, caches the Hamiltonian endpoint and time relative to the
+     *                       observer, even for a miss.
      */
     static int photonAtTime(const boost::numeric::ublas::bounded_vector<T, 3> &alpha_beta_time,
                             boost::numeric::ublas::bounded_vector<T, 3> &residual,
@@ -705,10 +711,10 @@ class View {
      *
      * @param position 8 dimensional vector
      * @param object_time time system of the object
-     * @param magnification position to save the magnification
+     * @param[out] magnification Magnification computed from the photon cone.
      * @param photon 8 dimensional vector of the photon traced to the object
-     * @param doppler_factor Doppler factor \f$g=1/(1+z)\f$ of the photon
-     * @return int
+     * @param doppler_factor Doppler factor `g = 1/(1+z)` of the photon
+     * @return `StatusCode::SUCCESS` or a magnification error.
      */
     // [OBS-02] formulas/obs/obs.py
     int magnification(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem object_time, T &magnification,
@@ -839,10 +845,14 @@ class View {
     }
 
     /**
-     * @brief Calculate the radius of the black hole shadow at different direction, saved in the file.
+     * @brief Sample the black hole shadow boundary and save its screen coordinates.
      *
-     * @param file_name file name.
-     * @return status
+     * @param file_name Output path for the NumPy array.
+     * @param infra_context Runtime context for optional progress reporting.
+     * @throws std::invalid_argument If the output filename is invalid.
+     * @throws std::filesystem::filesystem_error If the output path or directory cannot be prepared.
+     * @throws std::ios_base::failure If opening or writing the temporary file fails.
+     * @return Tracing error or the status from closing the output file.
      */
     int shadow(std::string file_name, const InfraContext &infra_context) const {
         using std::cos, std::sin;

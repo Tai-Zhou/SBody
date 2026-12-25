@@ -1,12 +1,6 @@
 /**
- * @file benchmark.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-15
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Timing of Kerr orbit integration and ray tracing in the serial benchmark.
  */
 
 #include "benchmark.hpp"

@@ -1,12 +1,6 @@
 /**
- * @file hayward.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Declarations for the Hayward spacetime model.
  */
 
 #pragma once

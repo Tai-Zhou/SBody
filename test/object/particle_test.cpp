@@ -1,3 +1,8 @@
+/**
+ * @file
+ * @brief Tests of particle motion, radial cutoffs and photon intersections with stars.
+ */
+
 #define BOOST_TEST_MODULE particle_test
 
 #include <cmath>

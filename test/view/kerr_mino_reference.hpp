@@ -1,3 +1,8 @@
+/**
+ * @file
+ * @brief Segmented Kerr ray integration for checking direct Mino-time endpoints.
+ */
+
 #pragma once
 
 #include <algorithm>
@@ -62,9 +67,9 @@ class KerrMinoReference final : public Kerr<T> {
     /**
      * @brief Segmented reference for comparison with the direct Jacobi endpoint at gamma.
      * @param alpha_beta_gamma Screen coordinates and nonnegative normalized Mino time.
-     * @param residual Cartesian endpoint minus target, including for a miss.
-     * @param jacobian Optional output for column 2 only, at fixed screen coordinates.
-     * @param params Caches the Hamiltonian endpoint and the signed coordinate time from the observer.
+     * @param[out] residual Cartesian endpoint minus target, including for a miss.
+     * @param[out] jacobian Optional output for column 2 only, at fixed screen coordinates.
+     * @param[in,out] params Tracing inputs and cached Hamiltonian endpoint and signed time from the observer.
      */
     static int photonAtMinoTime(const boost::numeric::ublas::bounded_vector<T, 3> &alpha_beta_gamma,
                                 boost::numeric::ublas::bounded_vector<T, 3> &residual,

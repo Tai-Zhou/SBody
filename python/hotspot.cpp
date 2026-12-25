@@ -1,12 +1,6 @@
 /**
- * @file hotspot.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2022-07-25
- *
- * @copyright Copyright (c) 2022
- *
+ * @file
+ * @brief Python interfaces for hotspot trajectories, flux and single or joint event likelihoods.
  */
 
 #include <algorithm>

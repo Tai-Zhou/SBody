@@ -1,12 +1,6 @@
 /**
- * @file nonlinear_system.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2022-07-25
- *
- * @copyright Copyright (c) 2022
- *
+ * @file
+ * @brief Nonlinear solver interfaces, residual evaluation and numerical derivatives.
  */
 
 #pragma once
@@ -177,6 +171,9 @@ class NonlinearSystemSolver {
         return std::ranges::all_of(f, boost::math::isfinite<T>) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
     }
     /// Evaluate the center once. Bit j marks a complete column supplied by the callback.
+    /// @param x Evaluation point.
+    /// @param[out] f Residual at x.
+    /// @param[out] jacobian Receives only the columns marked as analytic.
     int eval(const Vector &x, Vector &f, Matrix &jacobian) {
         if (analytic_columns_.none()) {
             return eval(x, f);

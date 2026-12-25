@@ -1,3 +1,8 @@
+/**
+ * @file
+ * @brief Tests of post-Newtonian metric truncation and orbital clock rates.
+ */
+
 #define BOOST_TEST_MODULE post_newtonian_test
 
 #include <cmath>

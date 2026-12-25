@@ -1,12 +1,6 @@
 /**
- * @file writer.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Output stream lifetime, temporary files and publication of completed results.
  */
 
 #pragma once
@@ -17,10 +11,7 @@
 #include "infra/status.hpp"
 
 namespace sbody {
-/**
- * @brief
- *
- */
+/// Manage the lifetime and publication of an output stream.
 class Writer {
   private:
     /// Path to the unpublished temporary file.
@@ -42,6 +33,9 @@ class Writer {
      * @param file_path Output file path
      * @param extension File extension for the output format
      * @param mode Additional stream open mode
+     * @throws std::invalid_argument If the filename is empty, `.` or `..`.
+     * @throws std::filesystem::filesystem_error If the path cannot be resolved or its directory created.
+     * @throws std::ios_base::failure If the temporary file cannot be opened.
      */
     Writer(std::filesystem::path &&file_path, const char *extension, std::ios::openmode mode);
     void seekP(std::streamoff offset, std::ios_base::seekdir dir = std::ios::beg);
@@ -62,12 +56,18 @@ class Writer {
      *
      * @param data Data to be saved
      * @param length Length of the data
+     * @throws std::logic_error If a file-backed writer receives data after close or discard.
+     * @throws std::length_error If the write exceeds the NumPy size limit.
+     * @throws std::ios_base::failure If the stream write fails.
      */
     virtual void save(const double data[], std::size_t length) = 0;
     /**
      * @brief Save the data.
      *
      * @param datum Data to be saved
+     * @throws std::logic_error If a file-backed writer receives data after close or discard.
+     * @throws std::length_error If the write exceeds the NumPy size limit.
+     * @throws std::ios_base::failure If the stream write fails.
      */
     virtual void save(const double datum) = 0;
 };

@@ -1,3 +1,8 @@
+/**
+ * @file
+ * @brief Reference methods for matching hotspot emission times to target arrival times.
+ */
+
 #pragma once
 
 #include <cmath>

@@ -1,12 +1,6 @@
 /**
- * @file dogleg.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Dogleg steps for solving nonlinear systems within a trust region.
  */
 
 #pragma once

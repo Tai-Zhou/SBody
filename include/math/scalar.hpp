@@ -1,11 +1,6 @@
 /**
- * @file scalar.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-03
- *
- * @copyright Copyright (c) 2026
+ * @file
+ * @brief Scalar arithmetic, sign tests and powers used by the numerical routines.
  */
 
 #pragma once
@@ -37,12 +32,7 @@ T power4(T x) {
     return x * x;
 }
 
-/**
- * @brief Square root of `x`. Return `0` if `x` is negative.
- *
- * @param x number
- * @return result
- */
+/// Return the square root of `x`, or 0 if `x` is negative.
 template <typename T>
 T squareRoot(T x) {
     using std::sqrt;
@@ -61,13 +51,7 @@ T hypotSquare(T x, T y, T z) {
     return x * x + y * y + z * z;
 }
 
-/**
- * @brief Return `1` if `x`, `y` have opposite signs, else `0`.
- *
- * @param x number
- * @param y number
- * @return result
- */
+/// Return true if one argument is strictly positive and the other strictly negative.
 template <typename T>
 bool oppositeSign(T x, T y) {
     return (x > 0. && y < 0.) || (x < 0. && y > 0.);

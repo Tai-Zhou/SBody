@@ -1,12 +1,6 @@
 /**
- * @file particle_motion.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-16
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Translation unit for the particle motion template defined in `particle_motion.hpp`.
  */
 
 #include "particle_motion.hpp"

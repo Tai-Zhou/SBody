@@ -1,12 +1,6 @@
 /**
- * @file status.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-05
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Text descriptions of calculation status codes.
  */
 
 #include "infra/status.hpp"

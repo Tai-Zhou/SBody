@@ -1,12 +1,6 @@
 /**
- * @file reissner_nordstrom.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Metric and geodesic equations for a nonrotating charged black hole.
  */
 
 #pragma once
