@@ -32,9 +32,10 @@ that define the [spacetime](cpp/metric.rst), evolve the
 
 ```{toctree}
 :hidden:
+:glob:
 :maxdepth: 2
 
 getting_started
 methods
-cpp/index
+*/index
 ```
