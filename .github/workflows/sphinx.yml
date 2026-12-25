@@ -60,10 +60,10 @@ jobs:
           python-version: '3.14'
 
       - name: Install Python Packages
-        run: pip install sphinx breathe sphinx_rtd_theme sphinx_mdinclude
+        run: pip install sphinx breathe myst-parser pydata-sphinx-theme
 
       - name: Build Sphinx docs
-        run: sphinx-build docs sphinx
+        run: sphinx-build -W docs sphinx
 
       - name: Upload Pages artifact
         if: github.event_name == 'push'

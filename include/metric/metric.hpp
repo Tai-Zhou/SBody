@@ -71,7 +71,7 @@ class Metric {
                            T y2, T y3) const = 0;
 
     /**
-     * @brief Dot product of vector `x` and `y` at `position`. \f$g_{\mu\nu}x^\mu y^\nu\f$
+     * @brief Contract two four-vectors using the metric at `position`.
      *
      * @param position Eight-component state specifying the evaluation point.
      * @param x First four-vector.
@@ -88,7 +88,7 @@ class Metric {
     }
 
     /**
-     * @brief Calculate the square of the distance between `x` and `y` at `x`. \f$g_{\mu\nu}(x^\mu-y^\mu)(x^\nu-y^\nu)\f$
+     * @brief Contract a coordinate displacement using the metric at `x`.
      *
      * @param x First state and metric evaluation point.
      * @param y Second state.

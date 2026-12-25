@@ -18,7 +18,7 @@
 
 namespace sbody {
 /**
- * @brief Linear interpolation of points (`x0`, `y0`) and (`x1`, `y1`) at `x`. \f[y=\frac{y_0(x_1-x)+y_1(x-x_0)}{x_1-x_0}\f]
+ * @brief Evaluate the line through two sample points.
  *
  * @param x Evaluation coordinate.
  * @param x0 First sample coordinate.
@@ -36,8 +36,7 @@ T linearInterpolation(T x, T x0, T x1, T y0, T y1) {
 }
 
 /**
- * @brief Linear interpolation of vectors (`x0`, `y0`) and (`x1`, `y1`) at `x`, stored in `y`.
- * \f[y=\frac{y_0(x_1-x)+y_1(x-x_0)}{x_1-x_0}\f]
+ * @brief Interpolate two vectors component by component.
  *
  * @param x Evaluation coordinate.
  * @param x0 First sample coordinate.
@@ -72,8 +71,7 @@ void linearInterpolation(T x, T x0, T x1, const boost::numeric::ublas::bounded_v
 }
 
 /**
- * @brief Linear interpolation of two spherical positions `y0` and `y1` at `t`, stored in `y`.
- * \f[y=\frac{\text{SphericalToCartesian}(y_0)(t_1-t)+\text{SphericalToCartesian}(y_1)(t-t_0)}{t_1-t_0}\f]
+ * @brief Convert both spherical states to Cartesian coordinates before interpolation.
  *
  * @param t Evaluation time.
  * @param t0 First sample time.

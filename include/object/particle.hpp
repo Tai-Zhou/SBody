@@ -545,11 +545,11 @@ class Hotspot : public Particle<T> {
         return luminosity_ * exp(-0.5 * power2((intrinsic_time - luminosity_mu_) / luminosity_sigma_));
     }
     /**
-     * @brief Return the frequency-shifted spectral density
-     * \f$L_\nu(\nu_\text{obs}/g)=L_\nu g^\alpha\f$ for \f$L_\nu\propto\nu^{-\alpha}\f$.
+     * @brief Evaluate the source spectrum at the emitted frequency.
      *
-     * The remaining \f$g^3\f$ beaming factor is included in the magnification computed by
-     * \f$View::Magnification\f$.
+     * @param t Proper time when integrating in `TAU` mode. In `T` mode the state supplies proper time.
+     * @param doppler_factor Observed frequency divided by emitted frequency.
+     * @return Frequency-shifted spectral density before applying magnification.
      */
     // [OBS-04] formulas/obs/obs.py
     T spectralDensity(T t, T doppler_factor) const {

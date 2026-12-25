@@ -425,12 +425,11 @@ constexpr T thetaDifference(T x, T y) {
 }
 
 /**
- * @brief The modified spherical coordinate maps the polar angle from \f$\theta\in[0,\pi]\f$ to \f[
- * \theta'\equiv\begin{cases}\theta & (\theta\leq\pi/2)\\
- * \theta-\pi & (\theta>\pi/2)\end{cases}.
- * \f]
- * Preserve +0 at the north pole and -0 at the south pole. On arrival keep the
- * incoming meridian until the trajectory crosses the axis.
+ * @brief Fold the polar angle and update the state when the trajectory crosses the axis.
+ *
+ * Preserve +0 at the north pole and -0 at the south pole. Keep the incoming
+ * meridian on arrival at a pole until the trajectory crosses the axis.
+ *
  * @param[in,out] y State to fold into the modified spherical coordinates.
  * @param[in,out] last_theta Previous polar angle, updated to the folded angle.
  */
