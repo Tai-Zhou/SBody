@@ -9,18 +9,18 @@
 
 namespace sbody {
 /**
- * @brief SBody uses the Geometrized units, in which \f$c=G=1\f$. In addition, the central black hole mass is set to 1.
+ * @brief Convert physical units to geometrized units with `G = c = M = 1`.
  *
  */
 template <typename T>
 class Unit {
   public:
     // NOLINTBEGIN(readability-identifier-naming)
-    /// Mass of the Sun, \f$M_\odot\f$
+    /// Solar mass.
     const T M_sun;
-    /// Mass of Earth, \f$M_\oplus\f$
+    /// Earth mass.
     const T M_earth;
-    /// Mass of Jupiter, \f$M_\mathrm{jup}\f$
+    /// Jupiter mass.
     const T M_jup;
     /// Second
     const T s;
@@ -38,7 +38,7 @@ class Unit {
     const T m;
     /// Kilometer
     const T km;
-    /// Radius of the Sun, \f$R_\odot\f$
+    /// Solar radius.
     const T R_sun;
     /// The astronomical unit
     const T AU;
@@ -61,8 +61,8 @@ class Unit {
     /**
      * @brief Initialize the unit system
      *
-     * @param mass mass of the central black hole, in unit of \f$M_\odot\f$
-     * @return status
+     * @param mass Central black hole mass in solar masses.
+     * @throws std::invalid_argument If the mass is nonpositive.
      */
     // [UNT-01] formulas/unt/unt.py
     Unit(T mass)

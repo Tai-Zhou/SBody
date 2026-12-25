@@ -21,22 +21,18 @@
 
 namespace sbody {
 /**
- * @brief The time system used in the record of the object.
+ * @brief Select the independent variable of the trajectory.
  *
- * - T: the time step of the integrator is the observer's time \f$t\f$, and the first element of the object vector is its
- * intrinsic time \f$\tau\f$.
- * - TAU: the time step of the integrator is the intrinsic time of the object, and the first element is the observer's time.
- *
+ * - `T` advances coordinate time. The first state entry tracks proper time or the photon affine parameter.
+ * - `TAU` advances proper time or the affine parameter. The first state entry tracks coordinate time.
  */
 enum class TimeSystem { T, TAU };
 
 /**
- * @brief The dynamical system to describe the motion of the object.
+ * @brief Choose the representation of the last four state components.
  *
- * - LAGRANGIAN: the velocity part of the object vector is \f$\mathrm d{x^\mu}/\mathrm dt\f$ or \f$\mathrm d{x^\mu}/\mathrm
- * d\tau\f$.
- * - HAMILTONIAN: the velocity is recorded as \f$p_\mu\f$.
- *
+ * - `LAGRANGIAN` uses derivatives with respect to the selected time variable.
+ * - `HAMILTONIAN` uses canonical momenta with the metric's time-component convention.
  */
 enum class DynamicalSystem { LAGRANGIAN, HAMILTONIAN };
 
@@ -58,19 +54,15 @@ template <typename T>
 class Metric {
   public:
     virtual ~Metric() = default;
-    /**
-     * @brief Return the name of the metric.
-     *
-     * @return name of the metric.
-     */
+    /// Return the metric name.
     virtual std::string name() const = 0;
 
     /**
      * @brief Calculate the metric tensor at `position`, stored in `metric`.
      *
-     * @param position 4 dimensional vector
-     * @param metric matrix with size 4×4
-     * @return status
+     * @param position Eight-component state specifying the evaluation point.
+     * @param[out] metric Covariant metric tensor at that point.
+     * @return `StatusCode::SUCCESS` or a metric evaluation error.
      */
     virtual int metricTensor(const boost::numeric::ublas::bounded_vector<T, 8> &position,
                              boost::numeric::ublas::bounded_matrix<T, 4, 4> &metric) const = 0;
@@ -81,11 +73,11 @@ class Metric {
     /**
      * @brief Dot product of vector `x` and `y` at `position`. \f$g_{\mu\nu}x^\mu y^\nu\f$
      *
-     * @param position 4 dimensional vector, position to calcuate the dot product of `x` and `y`.
-     * @param x 4 dimensional vector
-     * @param y 4 dimensional vector
-     * @param include_time include time related terms if true.
-     * @return result
+     * @param position Eight-component state specifying the evaluation point.
+     * @param x First four-vector.
+     * @param y Second four-vector.
+     * @param include_time Set both time components to zero if false.
+     * @return Metric inner product of `x` and `y`.
      */
     // [MET-04] formulas/met/metric.py
     template <typename VecExp1, typename VecExp2>
@@ -98,10 +90,10 @@ class Metric {
     /**
      * @brief Calculate the square of the distance between `x` and `y` at `x`. \f$g_{\mu\nu}(x^\mu-y^\mu)(x^\nu-y^\nu)\f$
      *
-     * @param x 8 dimensional vector
-     * @param y 8 dimensional vector
+     * @param x First state and metric evaluation point.
+     * @param y Second state.
      * @param include_time Include the time component and its cross terms if true.
-     * @return result
+     * @return Signed squared interval using the wrapped azimuthal difference.
      */
     // [MET-04] formulas/met/metric.py
     T distanceSquare(const boost::numeric::ublas::bounded_vector<T, 8> &x, const boost::numeric::ublas::bounded_vector<T, 8> &y,
@@ -120,10 +112,10 @@ class Metric {
      *
      * @param position 8 dimensional Lagrangian state with the above polar convention
      * @param time time system of the object
-     * @param frame basis vectors as rows. At a pole the last two columns refer to
-     *              the limits of (partial_theta, partial_phi / sin(theta)) at phi = 0.
-     * @param dual_frame dual covectors as rows, satisfying dual_frame * transpose(frame) = I.
-     * @return status
+     * @param[out] frame Basis vectors as rows. At a pole the last two columns refer to
+     *                   the limits of (partial_theta, partial_phi / sin(theta)) at phi = 0.
+     * @param[out] dual_frame Dual covectors as rows, satisfying dual_frame * transpose(frame) = I.
+     * @return `StatusCode::SUCCESS` or the first error encountered while constructing the bases.
      */
     // [MET-05] formulas/met/metric.py
     int localInertialFrame(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem time,
@@ -181,6 +173,11 @@ class Metric {
 
     /// Convert local (E, p^r, p^theta, p^phi) in y[4..7] to the requested global state.
     /// Preserve y[0..2]. At a pole, encode the transverse direction in the ray's meridian y[3].
+    /// @param[in,out] y Photon state, transformed from local to global coordinates.
+    /// @param frame Local basis vectors.
+    /// @param dual_frame Dual basis covectors.
+    /// @param time Time variable of the global state.
+    /// @param dynamics Representation of the global state.
     static int momentumToGlobalFrame(boost::numeric::ublas::bounded_vector<T, 8> &y,
                                      const boost::numeric::ublas::bounded_matrix<T, 4, 4> &frame,
                                      const boost::numeric::ublas::bounded_matrix<T, 4, 4> &dual_frame, TimeSystem time,
@@ -217,6 +214,11 @@ class Metric {
 
     /// Recover contravariant local four-momentum. Time and dynamics describe only the global input.
     /// On the axis, resolve the state's meridian in the frame's fixed phi = 0 basis.
+    /// @param[in,out] y Global state whose last four entries receive the local four-momentum.
+    /// @param frame Local basis vectors.
+    /// @param dual_frame Dual basis covectors.
+    /// @param time Time variable of the global state.
+    /// @param dynamics Representation of the global state.
     static int momentumToLocalFrame(boost::numeric::ublas::bounded_vector<T, 8> &y,
                                     const boost::numeric::ublas::bounded_matrix<T, 4, 4> &frame,
                                     const boost::numeric::ublas::bounded_matrix<T, 4, 4> &dual_frame, TimeSystem time,
@@ -258,8 +260,8 @@ class Metric {
     /**
      * @brief Convert the coordinate system from Lagrangian to Hamiltonian.
      *
-     * @param y 8 dimensional vector
-     * @return status
+     * @param[in,out] y State whose velocities are converted to canonical momenta.
+     * @return `StatusCode::SUCCESS` or a momentum conversion error.
      */
     // [MET-06] formulas/met/metric.py
     virtual int lagrangianToHamiltonian(boost::numeric::ublas::bounded_vector<T, 8> &y) const = 0;
@@ -267,8 +269,8 @@ class Metric {
     /**
      * @brief Convert the coordinate system from Hamiltonian to Lagrangian.
      *
-     * @param y 8 dimensional vector
-     * @return status
+     * @param[in,out] y State whose canonical momenta are converted to velocities.
+     * @return `StatusCode::SUCCESS` or a velocity conversion error.
      */
     // [MET-06] formulas/met/metric.py
     virtual int hamiltonianToLagrangian(boost::numeric::ublas::bounded_vector<T, 8> &y) const = 0;
@@ -299,26 +301,26 @@ class Metric {
     }
 
     /**
-     * @brief Trace the photon from the observer to the target, using elliptic integrals.
+     * @brief Trace a photon using the metric's fast path.
      *
-     * @param r_observer radius of the observer, \f$r_\text{obs}\f$.
-     * @param theta_observer theta of the observer, \f$\theta_\text{obs}\f$.
-     * @param sin_theta_observer sin(theta_observer), \f$\sin\theta_\text{obs}\f$.
-     * @param cos_theta_observer cos(theta_observer), \f$\cos\theta_\text{obs}\f$.
-     * @param r_object radius of the target, \f$r_\text{tar}\f$.
-     * @param theta_object theta of the target, \f$\theta_\text{tar}\f$.
-     * @param phi_object phi of the target, \f$\phi_\text{tar}\f$.
-     * @param object target Lagrangian state, including the velocity used to select an image at the antipode.
-     * @param alpha x position of the target in the observer's view.
-     * @param beta y position of the target in the observer's view.
-     * @param photon_object Lagrangian T-system photon state at emission.
-     * @param photon_observer Hamiltonian state at reception, with lambda = 0 and the emission state's affine scale.
-     *                        The post-Newtonian model clears this output and uses its own screen coordinates.
-     * @param photon_emission_time Emission coordinate time, t_emit = r_observer - propagation_time.
+     * @param r_observer Observer radius.
+     * @param theta_observer Observer polar angle in radians.
+     * @param sin_theta_observer Sine of `theta_observer`.
+     * @param cos_theta_observer Cosine of `theta_observer`.
+     * @param r_object Target radius.
+     * @param theta_object Target polar angle in radians.
+     * @param phi_object Target azimuth in radians.
+     * @param object Target Lagrangian state, including the velocity used to select an image at the antipode.
+     * @param[out] alpha Horizontal screen coordinate.
+     * @param[out] beta Vertical screen coordinate.
+     * @param[out] photon_object Lagrangian T-system photon state at emission.
+     * @param[out] photon_observer Hamiltonian state at reception, with lambda = 0 and the emission state's affine scale.
+     *                             The post-Newtonian model clears this output and uses its own screen coordinates.
+     * @param[out] photon_emission_time Emission coordinate time, t_emit = r_observer - propagation_time.
      * @param absolute_accuracy absolute accuracy for the trace.
      * @param relative_accuracy relative accuracy for the trace.
      * @param infra_context context for log and output.
-     * @return status
+     * @return `StatusCode::SUCCESS` or a tracing error.
      */
     virtual int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                           const T r_object, const T theta_object, const T phi_object,
@@ -338,16 +340,18 @@ class Metric {
      * @param y 8 dimensional vector
      * @param time time system of the object
      * @param dynamics dynamical system of the object
-     * @return result
+     * @throws std::invalid_argument In post-Newtonian models, if the state is not Lagrangian or time is not TimeSystem::T.
+     * @return Energy in the selected metric and normalization.
      */
     virtual T energy(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time, DynamicalSystem dynamics) const = 0;
     /**
-     * @brief Calculate the signed axial angular momentum \f$L_z = p_\phi\f$ of the object.
+     * @brief Calculate the signed axial angular momentum `L_z = p_phi` of the object.
      *
      * @param y 8 dimensional vector
      * @param time time system of the object
      * @param dynamics dynamical system of the object
-     * @return result
+     * @throws std::invalid_argument In post-Newtonian models, if the state is not Lagrangian or time is not TimeSystem::T.
+     * @return Signed momentum conjugate to the azimuth.
      */
     virtual T angularMomentum(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time,
                               DynamicalSystem dynamics) const = 0;
@@ -356,21 +360,25 @@ class Metric {
      * @brief Calculate the Carter constant of the object.
      *
      * @param y 8 dimensional vector
+     * @param mu2 Squared rest mass, 1 for a unit-mass particle and 0 for a photon.
      * @param time time system of the object
      * @param dynamics dynamical system of the object
-     * @return result
+     * @throws std::invalid_argument In post-Newtonian models, if the state is not Lagrangian or time is not TimeSystem::T.
+     * @throws std::domain_error In Schwarzschild, Reissner-Nordstrom and Kerr, if a Hamiltonian state
+     *         has nonzero axial angular momentum at a pole.
+     * @return Carter constant `Q` for the supplied state and mass.
      */
     virtual T carterConstant(const boost::numeric::ublas::bounded_vector<T, 8> &y, const T mu2, TimeSystem time,
                              DynamicalSystem dynamics) const = 0;
 
     /**
-     * @brief Calculate the photon energy \f$-u_\mu k^\mu\f$ in the local rest frame of the object.
+     * @brief Calculate the photon energy `-u · k` in the local rest frame of the object.
      *
      * @param y 8 dimensional vector of the object
      * @param photon_position photon state at the object's position
      * @param object_time time system of the object
      * @param photon_time time system of the photon
-     * @return result
+     * @return Photon energy measured in the object's rest frame.
      */
     // [MET-09] formulas/met/metric.py
     virtual T photonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &y,
@@ -393,8 +401,8 @@ class Metric {
     /**
      * @brief Normalize the timelike geodesic.
      *
-     * @param y 8 dimensional vector
-     * @return status
+     * @param[in,out] y Timelike state to normalize in place.
+     * @return `StatusCode::SUCCESS` or a timelike normalization error.
      */
     virtual int normalizeTimelikeGeodesic(boost::numeric::ublas::bounded_vector<T, 8> &y) const = 0;
 
@@ -404,9 +412,9 @@ class Metric {
      * The 8-vector follows TimeSystem::T: y[4] = dlambda/dt. The affine rate
      * `frequency` must be positive (future-directed); it is not the photon energy.
      *
-     * @param y 8 dimensional vector
+     * @param[in,out] y Photon state to normalize in place.
      * @param frequency affine rate dlambda/dt (> 0)
-     * @return status
+     * @return `StatusCode::SUCCESS` or a null normalization error.
      */
     virtual int normalizeNullGeodesic(boost::numeric::ublas::bounded_vector<T, 8> &y, T frequency = 1.) const = 0;
 
@@ -417,7 +425,8 @@ class Metric {
      * @param time time system of the object
      * @param dynamics dynamical system of the object
      * @param motion motion mode of the object
-     * @return StatusCode::SUCCESS or StatusCode::NOT_IMPLEMENTED for an unsupported combination.
+     * @retval StatusCode::SUCCESS The callback is ready for integration.
+     * @retval StatusCode::NOT_IMPLEMENTED The requested combination is unsupported.
      */
     virtual int getIntegrationSystem(std::function<void(const boost::numeric::ublas::bounded_vector<T, 8> &,
                                                         boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,

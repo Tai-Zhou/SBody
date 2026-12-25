@@ -20,10 +20,7 @@
 #include "object/object.hpp"
 
 namespace sbody {
-/**
- * @brief
- *
- */
+/// Evolve a particle in a prescribed spacetime.
 template <typename T>
 class Particle : public Object<T> {
   protected:
@@ -42,11 +39,14 @@ class Particle : public Object<T> {
 
   public:
     /**
-     * @brief Construct a new star object
+     * @brief Construct a particle and configure its orbit integrator.
      *
-     * @param metric
-     * @param radius radius
-     * @param fixed whether the position of the star is fixed
+     * @param metric Spacetime metric governing the motion.
+     * @param time Time variable used for integration.
+     * @param coordinate Lagrangian or Hamiltonian representation of the state.
+     * @param absolute_accuracy Absolute error tolerance for each integration step.
+     * @param relative_accuracy Relative error tolerance for each integration step.
+     * @param fixed Whether to hold the particle at a fixed position.
      */
     Particle(const Metric<T> &metric, TimeSystem time, DynamicalSystem coordinate, T absolute_accuracy, T relative_accuracy,
              bool fixed = false)
@@ -460,25 +460,13 @@ class Particle : public Object<T> {
     }
     int normalize() { return this->metric_.normalizeTimelikeGeodesic(position_); }
 
-    /**
-     * @brief Check if the star hit by the photon
-     *
-     * @param current
-     * @param last
-     * @return bool
-     */
+    /// Always return false for a point particle.
     bool hit(const boost::numeric::ublas::bounded_vector<T, 8> &current,
              const boost::numeric::ublas::bounded_vector<T, 8> &last) const override {
         return false;
     }
 
-    /**
-     * @brief Return the photon energy in the local rest frame of the particle.
-     *
-     * @param photon
-     * @param photon_time
-     * @return T
-     */
+    /// @copydoc Object::photonEnergy
     T photonEnergy(const boost::numeric::ublas::bounded_vector<T, 8> &photon, TimeSystem photon_time) const override {
         return this->metric_.photonEnergy(position_, photon, time_, photon_time);
     }

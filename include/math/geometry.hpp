@@ -39,26 +39,14 @@ constexpr T uas() {
     return boost::math::constants::degree<T>() / 3600'000'000;
 }
 
-/**
- * @brief
- *
- * @tparam T
- * @param theta
- * @return T
- */
+/// Return the nonnegative sine of the physical polar angle for either angular convention.
 template <typename T>
 T sinTheta(T theta) {
     using std::abs, std::sin;
     return abs(sin(theta));
 }
 
-/**
- * @brief
- *
- * @tparam T
- * @param theta
- * @return T
- */
+/// Return the cosine of the physical polar angle, interpreting negative zero as the south pole.
 template <typename T>
 T cosTheta(T theta) {
     using std::cos, std::signbit;
@@ -78,15 +66,7 @@ constexpr int poleSign(T theta) {
     return theta == boost::math::constants::pi<T>() ? -1 : 0;
 }
 
-/**
- * @brief Dot product of vector `x` and the cross product of vector `y` and vector `z`.
- * \f$\vec{x}\cdot(\vec{y}\times\vec{z})\f$.
- *
- * @param x 3 dimensional vector
- * @param y 3 dimensional vector
- * @param z 3 dimensional vector
- * @return result
- */
+/// Return the scalar triple product of `x`, `y` and `z` in that order.
 // [DAT-04] formulas/dat/dat.py
 template <typename T>
 T dotCross(const boost::numeric::ublas::bounded_vector<T, 3> &x, const boost::numeric::ublas::bounded_vector<T, 3> &y,
@@ -95,12 +75,12 @@ T dotCross(const boost::numeric::ublas::bounded_vector<T, 3> &x, const boost::nu
 }
 
 /**
- * @brief Calculate the area of a triangle
+ * @brief Calculate the area of a triangle from its three vertices.
  *
- * @param a side length
- * @param b side length
- * @param c side length
- * @return result
+ * @param x First vertex in Cartesian coordinates.
+ * @param y Second vertex in Cartesian coordinates.
+ * @param z Third vertex in Cartesian coordinates.
+ * @return Area of the triangle.
  */
 // [DAT-04] formulas/dat/dat.py
 template <typename T>
@@ -113,14 +93,7 @@ T triangleArea(const boost::numeric::ublas::bounded_vector<T, 3> &x, const boost
     return sqrt(s * (s - a) * (s - b) * (s - c));
 }
 
-// /**
-//  * @brief Calculate the area of a triangle
-//  *
-//  * @param a side length
-//  * @param b side length
-//  * @param c side length
-//  * @return result
-//  */
+// Calculate the area of a triangle from side lengths a, b and c.
 // template <typename T>
 // T TriangleArea(T a, T b, T c) {
 // 	const T s = 0.5 * (a + b + c);
@@ -128,17 +101,17 @@ T triangleArea(const boost::numeric::ublas::bounded_vector<T, 3> &x, const boost
 // }
 
 /**
- * @brief Calculate whether point \f$(x, y)\f$ locates inside the triangle \f$\Delta abc\f$.
+ * @brief Test whether a point lies inside a triangle or on its boundary.
  *
- * @param xa x coordiante of the vertex a
- * @param ya y coordiante of the vertex a
- * @param xb x coordiante of the vertex b
- * @param yb y coordiante of the vertex b
- * @param xc x coordiante of the vertex c
- * @param yc y coordiante of the vertex c
- * @param x x coordiante of the point
- * @param y y coordiante of the point
- * @return result
+ * @param xa First vertex x coordinate.
+ * @param ya First vertex y coordinate.
+ * @param xb Second vertex x coordinate.
+ * @param yb Second vertex y coordinate.
+ * @param xc Third vertex x coordinate.
+ * @param yc Third vertex y coordinate.
+ * @param x Test point x coordinate, defaulting to zero.
+ * @param y Test point y coordinate, defaulting to zero.
+ * @return True if the three oriented edge tests agree, counting zero as either sign.
  */
 // [DAT-04] formulas/dat/dat.py
 template <typename T>
@@ -156,15 +129,7 @@ bool pointInTriangle(const boost::numeric::ublas::bounded_vector<T, 2> &a, const
     return PointInTriangle(a[0], a[1], b[0], b[1], c[0], c[1]);
 }
 
-/**
- * @brief Calculate whether point \f$p\f$ locates inside the triangle \f$\Delta abc\f$.
- *
- * @param a vertex a
- * @param b vertex b
- * @param c vertex c
- * @param p point p
- * @return result
- */
+/// Return true if `p` lies inside triangle `abc` or on its boundary.
 template <typename T>
 bool pointInTriangle(const boost::numeric::ublas::bounded_vector<T, 2> &a, const boost::numeric::ublas::bounded_vector<T, 2> &b,
                      const boost::numeric::ublas::bounded_vector<T, 2> &c,
@@ -175,11 +140,10 @@ bool pointInTriangle(const boost::numeric::ublas::bounded_vector<T, 2> &a, const
 /**
  * @brief Rotate vector `x` around the `axis` by `angle`.
  *
- * @param x 8 dimensional vector
+ * @param[in,out] x State whose selected three components are rotated in place.
  * @param rotate_velocity if true, rotate velocity part, else rotate position part
  * @param axis the rotation axis
  * @param angle in rad
- * @return status
  */
 // [MET-10] formulas/met/metric.py
 template <typename T>
@@ -207,11 +171,11 @@ void rotateAroundAxis(boost::numeric::ublas::bounded_vector<T, 8> &x, bool rotat
 }
 
 /**
- * @brief
+ * @brief Convert a Cartesian position to spherical coordinates.
  *
- * @param cartesian 4 dimensional array
- * @param spherical 4 dimensional array
- * @return status
+ * @param cartesian Input four-position.
+ * @param[out] spherical Converted four-position.
+ * @throws std::domain_error If the spatial position is the origin.
  */
 // [MET-10] formulas/met/metric.py
 template <typename T>
@@ -229,11 +193,11 @@ void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 4> &car
 }
 
 /**
- * @brief
+ * @brief Convert a Cartesian state to spherical coordinates.
  *
- * @param cartesian 8 dimensional array
- * @param spherical 8 dimensional array
- * @return status
+ * @param cartesian Input eight-component state.
+ * @param[out] spherical Converted eight-component state.
+ * @throws std::domain_error If the spatial position is the origin.
  */
 // [MET-10] formulas/met/metric.py
 template <typename T>
@@ -262,10 +226,10 @@ void cartesianToSpherical(const boost::numeric::ublas::bounded_vector<T, 8> &car
 }
 
 /**
- * @brief
+ * @brief Convert Cartesian coordinates to spherical coordinates in place.
  *
- * @param x 4 or 8 dimensional vector
- * @return status
+ * @param[in,out] x Four-position or eight-component state.
+ * @throws std::domain_error If the spatial position is the origin.
  */
 template <typename T, std::size_t N>
 void cartesianToSpherical(boost::numeric::ublas::bounded_vector<T, N> &x) {
@@ -275,12 +239,10 @@ void cartesianToSpherical(boost::numeric::ublas::bounded_vector<T, N> &x) {
 }
 
 /**
- * @brief
+ * @brief Convert a spherical position to Cartesian coordinates.
  *
- * @param spherical 4 or 8 dimensional vector
- * @param cartesian 4 or 8 dimensional vector
- * @param dimension 4 or 8.
- * @return status
+ * @param spherical Input four-position.
+ * @param[out] cartesian Converted four-position.
  */
 // [MET-10] formulas/met/metric.py
 template <typename T>
@@ -314,10 +276,9 @@ void sphericalToCartesian(const boost::numeric::ublas::bounded_vector<T, 8> &sph
 }
 
 /**
- * @brief
+ * @brief Convert spherical coordinates to Cartesian coordinates in place.
  *
- * @param x 4 or 8 dimensional vector
- * @return status
+ * @param[in,out] x Four-position or eight-component state.
  */
 template <typename T, std::size_t N>
 void sphericalToCartesian(boost::numeric::ublas::bounded_vector<T, N> &x) {
@@ -422,12 +383,7 @@ void rotateSphericalAxisToLineOfSight(T sin_theta_observer, T cos_theta_observer
     target[1] = atan2(y, x_target);
 }
 
-/**
- * @brief Wrap an angle to \f$[-\pi, \pi)\f$.
- *
- * @param phi \f$\phi\f$
- * @return result
- */
+/// Wrap `phi` in radians to `[-pi, pi)`, mapping positive pi to negative pi.
 // [MET-12] formulas/met/metric.py
 template <typename T>
 T wrapToPi(T phi) {
@@ -475,8 +431,8 @@ constexpr T thetaDifference(T x, T y) {
  * \f]
  * Preserve +0 at the north pole and -0 at the south pole. On arrival keep the
  * incoming meridian until the trajectory crosses the axis.
- * @param y 8 dimensional vector
- * @param last_theta theta in the last integration step
+ * @param[in,out] y State to fold into the modified spherical coordinates.
+ * @param[in,out] last_theta Previous polar angle, updated to the folded angle.
  */
 template <typename T>
 void mapTheta(boost::numeric::ublas::bounded_vector<T, 8> &y, T &last_theta) {

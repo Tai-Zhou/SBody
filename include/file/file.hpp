@@ -25,10 +25,11 @@ enum class FileFormat {
 };
 
 /**
- * @brief Get the File Format enum
+ * @brief Parse a file format name.
  *
- * @param name
- * @return FileFormat
+ * @param name Case-insensitive format name.
+ * @throws std::invalid_argument If the name is not NumPy, CSV or None.
+ * @return The corresponding output format.
  */
 FileFormat getFileFormat(const std::string &name);
 
@@ -38,6 +39,10 @@ class File {
 
   public:
     /// Use one File at a time for each output path.
+    /// @throws std::invalid_argument If the format, filename or feature shape is invalid for the writer.
+    /// @throws std::length_error If the NumPy shape exceeds the row or header capacity.
+    /// @throws std::filesystem::filesystem_error If the output path or directory cannot be prepared.
+    /// @throws std::ios_base::failure If opening or initializing the temporary file fails.
     File(FileFormat format, std::filesystem::path file_path, std::vector<std::size_t> feature_shape);
     /// Discard unpublished output and report a missing close on normal scope exit.
     ~File() noexcept = default;

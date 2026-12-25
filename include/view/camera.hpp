@@ -35,13 +35,16 @@ class Camera : public View<T> {
 
   public:
     /**
-     * @brief Construct a new camera object
+     * @brief Initialize a square grid of photon rays at the observer.
      *
-     * @param pixel
-     * @param half_angle
-     * @param r
-     * @param theta
-     * @param file_name
+     * @param metric Spacetime metric for photon propagation.
+     * @param pixel Number of pixels along each side of the screen.
+     * @param half_angle Half the screen width divided by the observer radius.
+     * @param r Observer radius.
+     * @param theta Observer polar angle in radians.
+     * @param iota Screen rotation angle in radians.
+     * @throws std::logic_error If the metric provides no Hamiltonian photon integration system.
+     * @throws std::domain_error If a pixel's initial photon state is invalid.
      */
     Camera(const Metric<T> &metric, std::size_t pixel, T half_angle, T r, T theta, T iota)
         : View<T>(metric, r, theta, iota), pixel_(pixel), half_angle_(half_angle), initial_positions_(pixel * pixel),
@@ -73,9 +76,12 @@ class Camera : public View<T> {
     }
 
     /**
-     * @brief
+     * @brief Trace the camera rays against the supplied objects.
      *
-     * @return int
+     * @param object_list Objects tested for intersections.
+     * @param infra_context Runtime context for diagnostics.
+     * @retval StatusCode::SUCCESS All rays finished without step-size underflow.
+     * @retval StatusCode::STEP_SIZE_TOO_SMALL At least one step could not advance the integration time.
      */
     int trace(std::vector<Object<T> *> &object_list, const InfraContext &infra_context) {
         const T t1 = -1000.;
@@ -124,9 +130,12 @@ class Camera : public View<T> {
     }
 
     /**
-     * @brief
+     * @brief Project rays onto the lens plane and save the screen coordinates.
      *
-     * @return int
+     * @param infra_context Runtime context for logging and progress reporting.
+     * @throws std::filesystem::filesystem_error If the output path or directory cannot be prepared.
+     * @throws std::ios_base::failure If opening or writing the temporary file fails.
+     * @return Status from closing the lens output file.
      */
     int lens(InfraContext &infra_context) {
         boost::numeric::odeint::controlled_runge_kutta<
@@ -177,9 +186,14 @@ class Camera : public View<T> {
     }
 
     /**
-     * @brief
+     * @brief Save the camera screen as a NumPy array.
      *
-     * @return int
+     * @param file_name Output path.
+     * @throws std::invalid_argument If the filename is invalid or the screen width is zero.
+     * @throws std::length_error If the screen exceeds the NumPy size limit.
+     * @throws std::filesystem::filesystem_error If the output path or directory cannot be prepared.
+     * @throws std::ios_base::failure If opening or writing the temporary file fails.
+     * @return Status from closing the screen output file.
      */
     int save(std::string file_name) {
         File record(FileFormat::NUMPY, file_name, {pixel_});

@@ -9,19 +9,19 @@
 
 namespace sbody {
 // [UNT-04] formulas/unt/unt.py
-/// \f$\sqrt{27}\f$
+/// Square root of 27.
 constexpr long double M_SQRT27 = 5.19615242270663188058233902451761710l;
 
-/// Epsilon, a small value. \f$\varepsilon\f$.
+/// Angular radius of the sampling cone in radians.
 constexpr long double EPSILON = 1e-10l;
 
-/// \f$\sin\varepsilon\f$.
+/// Sine of the sampling angle.
 constexpr long double SIN_EPSILON = 1e-10l;
 
-/// \f$\cos\varepsilon\f$.
+/// Cosine of the sampling angle.
 constexpr long double COS_EPSILON = 0.999999999999999999995l;
 
-/// Area of a circle with radius of SQRT_DBL_EPSILON. \f$\pi\varepsilon^2\f$
+/// Area of a circle with radius `EPSILON`.
 constexpr long double EPSILON_CIRCLE_AREA = boost::math::long_double_constants::pi * EPSILON * EPSILON;
 
 /// Sample number.

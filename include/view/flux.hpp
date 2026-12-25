@@ -15,7 +15,7 @@ namespace sbody {
  * @param magnification magnification of the source, including the relativistic redshift and beaming, and gravitational lensing.
  * \f$\frac{\Omega_\text{src}}{(1+z)\Omega_\text{obs}}\f$
  * @param doppler_factor Doppler factor of the source, \f$g=1/(1+z)\f$
- * @return result
+ * @return Observed flux including the frequency integration factor.
  */
 template <typename T>
 T flux(T luminosity, T magnification, T doppler_factor) {
@@ -32,7 +32,7 @@ T flux(T luminosity, T magnification, T doppler_factor) {
  * @param magnification magnification of the source, including the relativistic redshift and beaming, and gravitational lensing.
  * \f$\frac{\Omega_\text{src}\,g}{\Omega_\text{obs}}\f$; the solid-angle ratio already contains
  * the beaming factor \f$g^2\f$, so this is \f$g^3\f$ times the geometric lensing ratio.
- * @return result
+ * @return Observed flux density per unit frequency.
  */
 template <typename T>
 T fluxDensity(T spectral_density, T magnification) {

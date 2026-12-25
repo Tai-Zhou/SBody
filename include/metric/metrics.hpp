@@ -29,6 +29,7 @@ enum class MetricType {
     KERR_TAUB_NUT,
     KERR_NEWMAN_TAUB_NUT,
 };
+/// @throws std::invalid_argument If the metric name is unknown after ignoring case and hyphens.
 inline MetricType getMetricType(const std::string &name) {
     std::string lower_name;
     std::remove_copy(name.begin(), name.end(), std::back_inserter(lower_name), '-');
@@ -60,6 +61,7 @@ struct MetricParameters {
     T spin_ = 0.;
     T NUT_ = 0.;
 };
+/// @throws std::invalid_argument If the metric type is unsupported.
 template <typename T>
 std::unique_ptr<Metric<T>> createMetric(const MetricType type, const MetricParameters<T> &params) {
     using std::abs;

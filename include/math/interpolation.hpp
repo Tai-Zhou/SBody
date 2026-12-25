@@ -20,12 +20,12 @@ namespace sbody {
 /**
  * @brief Linear interpolation of points (`x0`, `y0`) and (`x1`, `y1`) at `x`. \f[y=\frac{y_0(x_1-x)+y_1(x-x_0)}{x_1-x_0}\f]
  *
- * @param x position to evaluate \f$y\f$
- * @param x0 \f$x_0\f$
- * @param x1 \f$x_1\f$
- * @param y0 \f$y_0\f$
- * @param y1 \f$y_1\f$
- * @return result
+ * @param x Evaluation coordinate.
+ * @param x0 First sample coordinate.
+ * @param x1 Second sample coordinate.
+ * @param y0 Value at `x0`.
+ * @param y1 Value at `x1`.
+ * @return Interpolated value, or the mean of the values if the coordinates coincide.
  */
 template <typename T>
 T linearInterpolation(T x, T x0, T x1, T y0, T y1) {
@@ -39,14 +39,12 @@ T linearInterpolation(T x, T x0, T x1, T y0, T y1) {
  * @brief Linear interpolation of vectors (`x0`, `y0`) and (`x1`, `y1`) at `x`, stored in `y`.
  * \f[y=\frac{y_0(x_1-x)+y_1(x-x_0)}{x_1-x_0}\f]
  *
- * @param x position to evaluate \f$y\f$
- * @param x0 \f$x_0\f$
- * @param x1 \f$x_1\f$
- * @param y0 \f$y_0\f$
- * @param y1 \f$y_1\f$
- * @param y \f$y\f$
- * @param size size of the vectors
- * @return status
+ * @param x Evaluation coordinate.
+ * @param x0 First sample coordinate.
+ * @param x1 Second sample coordinate.
+ * @param y0 Vector at `x0`.
+ * @param y1 Vector at `x1`.
+ * @param[out] y Interpolated vector, or the mean vector if the coordinates coincide.
  */
 template <typename T, std::size_t N>
 void linearInterpolation(T x, T x0, T x1, const boost::numeric::ublas::bounded_vector<T, N> &y0,
@@ -77,13 +75,12 @@ void linearInterpolation(T x, T x0, T x1, const boost::numeric::ublas::bounded_v
  * @brief Linear interpolation of two spherical positions `y0` and `y1` at `t`, stored in `y`.
  * \f[y=\frac{\text{SphericalToCartesian}(y_0)(t_1-t)+\text{SphericalToCartesian}(y_1)(t-t_0)}{t_1-t_0}\f]
  *
- * @param t time to evaluate \f$y\f$
- * @param t0 \f$t_0\f$
- * @param t1 \f$t_1\f$
- * @param y0 8 dimensional vector, spherical, \f$y_0\f$
- * @param y1 8 dimensional vector, spherical, \f$y_1\f$
- * @param y 8 dimensional vector, cartesian, \f$y\f$
- * @return status
+ * @param t Evaluation time.
+ * @param t0 First sample time.
+ * @param t1 Second sample time.
+ * @param y0 Spherical state at `t0`.
+ * @param y1 Spherical state at `t1`.
+ * @param[out] y Interpolated eight-component Cartesian state.
  */
 template <typename T>
 void interpolateSphericalPositionToCartesian(T t, T t0, T t1, const boost::numeric::ublas::bounded_vector<T, 8> &y0,
