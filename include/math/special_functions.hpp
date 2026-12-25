@@ -1,12 +1,6 @@
 /**
- * @file special_functions.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Carlson symmetric integrals and elliptic integrals with real or complex roots.
  */
 
 #pragma once

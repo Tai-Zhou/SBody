@@ -1,5 +1,5 @@
 /**
- * @file kerr_newman_taub_nut_test.cpp
+ * @file
  * @brief KNTN metric limits, phase space conversions and separated geodesics.
  */
 

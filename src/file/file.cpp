@@ -1,12 +1,6 @@
 /**
- * @file file.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Parsing output formats and dispatching writes to the selected backend.
  */
 
 #include "file/file.hpp"

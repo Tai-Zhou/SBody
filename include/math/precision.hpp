@@ -1,12 +1,6 @@
 /**
- * @file precision.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-16
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Selection of the scalar type and default numerical tolerance.
  */
 
 #pragma once

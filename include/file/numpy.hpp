@@ -1,12 +1,6 @@
 /**
- * @file numpy.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief NumPy array output with a fixed shape per sample.
  */
 
 #pragma once

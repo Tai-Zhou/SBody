@@ -1,12 +1,6 @@
 /**
- * @file object.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2022-07-25
- *
- * @copyright Copyright (c) 2022
- *
+ * @file
+ * @brief Interface for photon intersections and energy measurements at an object.
  */
 
 #pragma once

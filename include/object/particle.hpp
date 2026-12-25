@@ -1,12 +1,6 @@
 /**
- * @file particle.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Orbit initialization and evolution for particles, stars and emitting hotspots.
  */
 
 #pragma once

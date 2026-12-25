@@ -1,12 +1,6 @@
 /**
- * @file metrics.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-16
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Metric names, model parameters and construction of spacetime models.
  */
 
 #pragma once

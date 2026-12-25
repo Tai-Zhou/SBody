@@ -1,12 +1,6 @@
 /**
- * @file schwarzschild.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Schwarzschild orbital dynamics and photon tracing.
  */
 
 #pragma once

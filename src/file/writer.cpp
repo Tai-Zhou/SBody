@@ -1,12 +1,6 @@
 /**
- * @file writer.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Temporary output streams and file handling on completion or cancellation.
  */
 
 #include "file/writer.hpp"

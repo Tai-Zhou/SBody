@@ -1,13 +1,7 @@
 /**
- * @file schwarzschild_eom_test.cpp
- * @author Tai Zhou
+ * @file
  * @brief Structural tests for ORB-15 and ORB-23: the Schwarzschild Lagrangian and Hamiltonian
  *        equations of motion preserve their defining invariants under numerical integration
- * @version 0.1
- * @date 2026-10-21
- *
- * @copyright Copyright (c) 2026
- *
  */
 
 #define BOOST_TEST_MODULE schwarzschild_eom_test

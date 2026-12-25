@@ -1,12 +1,6 @@
 /**
- * @file geometry_test.cpp
- * @author Tai Zhou
+ * @file
  * @brief Numerical tests for the MET-10 ~ MET-12 geometry helpers.
- * @version 0.1
- * @date 2024-02-21
- *
- * @copyright Copyright (c) 2024
- *
  */
 
 #define BOOST_TEST_MODULE geometry_test

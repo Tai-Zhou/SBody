@@ -1,11 +1,6 @@
 /**
- * @file scalar.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-03
- *
- * @copyright Copyright (c) 2026
+ * @file
+ * @brief Scalar arithmetic, sign tests and powers used by the numerical routines.
  */
 
 #pragma once

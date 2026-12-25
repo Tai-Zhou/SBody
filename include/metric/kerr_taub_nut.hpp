@@ -1,12 +1,6 @@
 /**
- * @file kerr_taub_nut.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Metric and equations of motion in Kerr-Taub-NUT spacetime.
  */
 
 #pragma once

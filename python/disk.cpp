@@ -1,12 +1,6 @@
 /**
- * @file disk.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-11-13
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Schwarzschild disk lens maps and their Python binding definitions.
  */
 
 #include <algorithm>

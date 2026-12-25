@@ -1,12 +1,6 @@
 /**
- * @file writer.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Output stream lifetime, temporary files and publication of completed results.
  */
 
 #pragma once

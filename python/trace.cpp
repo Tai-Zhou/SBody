@@ -1,12 +1,6 @@
 /**
- * @file trace.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-11-13
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Python bindings for Schwarzschild photon paths, screen coordinates and photon energy.
  */
 
 #include <pybind11/cast.h>

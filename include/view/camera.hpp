@@ -1,12 +1,6 @@
 /**
- * @file camera.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Pixel grids, ray integration and image output for a virtual camera.
  */
 
 #pragma once

@@ -1,13 +1,7 @@
 /**
- * @file kerr_eom_test.cpp
- * @author Tai Zhou
+ * @file
  * @brief Structural tests for ORB-16: the Kerr Lagrangian and Hamiltonian equations of motion
  *        preserve their defining invariants under numerical integration
- * @version 0.1
- * @date 2026-10-19
- *
- * @copyright Copyright (c) 2026
- *
  */
 
 #define BOOST_TEST_MODULE kerr_eom_test

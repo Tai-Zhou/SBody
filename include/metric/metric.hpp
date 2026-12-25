@@ -1,12 +1,6 @@
 /**
- * @file metric.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2022-07-25
- *
- * @copyright Copyright (c) 2022
- *
+ * @file
+ * @brief Common interfaces for spacetime geometry, local frames and geodesic motion.
  */
 
 #pragma once

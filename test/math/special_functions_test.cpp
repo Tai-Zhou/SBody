@@ -1,12 +1,6 @@
 /**
- * @file special_functions_test.cpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2024-02-21
- *
- * @copyright Copyright (c) 2024
- *
+ * @file
+ * @brief Numerical checks of Carlson, Legendre and Jacobi elliptic functions and integrals.
  */
 
 #define BOOST_TEST_MODULE special_functions_test

@@ -1,12 +1,6 @@
 /**
- * @file post_newtonian.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-06
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Post-Newtonian orbital dynamics and the first-order approximation.
  */
 
 #pragma once

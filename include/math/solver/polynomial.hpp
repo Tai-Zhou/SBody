@@ -1,14 +1,16 @@
 /**
- * @file polynomial.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-04
+ * @file
+ * @brief Real roots of quadratic, cubic and quartic polynomials and refinement of candidate roots.
  *
- * @copyright Copyright (c) 2026
+ * - `polySolveCubic` is based on Boost.Math's `cubic_roots` in `boost/math/tools/cubic_roots.hpp`.
+ *   For `polishCubicRoot`, see the root polishing step inside `cubic_roots`.
+ * - `polySolveQuartic` is based on Boost.Math's `quartic_roots` in `boost/math/tools/quartic_roots.hpp`.
+ *   For `polishQuarticRoot`, see `detail::polish_and_sort` in the same header.
  *
- * The function polySolveCubic is based on `cubic_roots` from `boost/math/tools/cubic_roots.hpp`.
- * The function polySolveQuartic is based on `quartic_roots` from `boost/math/tools/quartic_roots.hpp`.
+ * SBody repeats refinement with a Newton fallback and accepts updates only when the absolute residual decreases.
+ *
+ * Both Boost implementations carry the following notice.
+ * (C) Copyright Nick Thompson 2021.
  *
  * Boost Software License - Version 1.0 - August 17th, 2003
  *

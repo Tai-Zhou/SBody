@@ -1,12 +1,6 @@
 /**
- * @file particle_motion.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-16
- *
- * @copyright Copyright (c) 2026
- *
+ * @file
+ * @brief Orchestration of orbit integration, ray tracing and recording of samples.
  */
 
 #pragma once

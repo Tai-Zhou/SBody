@@ -60,4 +60,6 @@ CMake caches `BUILD_TESTING` in the build directory. To resume building without 
 Changelog can be found [here](https://github.com/Tai-Zhou/SBody/blob/main/CHANGELOG.md).
 
 ## License
+Copyright (c) 2021-2026 Tai Zhou
+
 The program is currently distributed under the terms of the [GNU General Public License](LICENSE) (GPL).

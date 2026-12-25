@@ -1,11 +1,6 @@
 /**
- * @file geometry.hpp
- * @author Tai Zhou
- * @brief
- * @version 0.1
- * @date 2026-03-03
- *
- * @copyright Copyright (c) 2026
+ * @file
+ * @brief Coordinate transformations, polar angle conventions and vector geometry.
  */
 
 #pragma once

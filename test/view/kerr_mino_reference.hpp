@@ -1,3 +1,8 @@
+/**
+ * @file
+ * @brief Segmented Kerr ray integration for checking direct Mino-time endpoints.
+ */
+
 #pragma once
 
 #include <algorithm>
