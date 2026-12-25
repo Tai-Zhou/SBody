@@ -51,7 +51,7 @@ class Camera : public View<T> {
      */
     Camera(const Metric<T> &metric, std::size_t pixel, T half_angle, T r, T theta, T iota)
         : View<T>(metric, r, theta, iota), pixel_(pixel), half_angle_(half_angle), initial_positions_(pixel * pixel),
-          initial_times_(pixel * pixel), observed_energies_(pixel * pixel), screen_(pixel, std::vector<T>(pixel)) {
+          initial_times_(pixel * pixel), observed_energies_(pixel * pixel, T{1}), screen_(pixel, std::vector<T>(pixel)) {
         if (!this->integration_system_) {
             throw std::logic_error("Camera tracing requires Hamiltonian photon integration");
         }
@@ -61,16 +61,16 @@ class Camera : public View<T> {
             integration_stepper;
         for (std::size_t i = 0; i < pixel; ++i) {
             for (std::size_t j = 0; j < pixel; ++j) {
-                this->initializePhoton(initial_positions_[i * pixel + j], initial_times_[i * pixel + j],
-                                       pixel_size * (i - 0.5 * pixel + 0.5), pixel_size * (j - 0.5 * pixel + 0.5));
+                const std::size_t p = i * pixel + j;
+                const T alpha = pixel_size * (i - 0.5 * pixel + 0.5), beta = pixel_size * (j - 0.5 * pixel + 0.5);
+                if (this->initializePhoton(initial_positions_[p], initial_times_[p], alpha, beta,
+                                           DynamicalSystem::HAMILTONIAN) != StatusCode::SUCCESS) {
+                    throw std::domain_error("Camera: invalid observer or photon direction");
+                }
             }
         }
 #pragma omp parallel for
         for (int p = pixel * pixel - 1; p >= 0; --p) {
-            this->metric_.normalizeNullGeodesic(initial_positions_[p], 1.);
-            observed_energies_[p] =
-                this->metric_.photonEnergy(this->position_, initial_positions_[p], TimeSystem::T, TimeSystem::T);
-            this->metric_.lagrangianToHamiltonian(initial_positions_[p]);
             if (boost::numeric::odeint::integrate_adaptive(integration_stepper, std::cref(this->integration_system_),
                                                            initial_positions_[p], initial_times_[p], t1, T{-1.}) > 0) {
                 initial_times_[p] = t1;

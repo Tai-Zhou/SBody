@@ -126,7 +126,7 @@ int particleMotion(RuntimeConfig &config, const std::atomic_flag &interrupt_requ
     T h = 0.;
     double step_percent = 100. / t_step_number;
     auto object_pointer_collector = std::vector<Object<T> *>{&star_0};
-    if (status = star_0.integratorApply(t, 0., h); status != StatusCode::SUCCESS) {
+    if (status = star_0.integratorApply(t, 0., h, 0.); status != StatusCode::SUCCESS) {
         infra_context.logger_.warning("star_0.IntegratorApply() = {}", status);
         return status;
     }
@@ -139,7 +139,7 @@ int particleMotion(RuntimeConfig &config, const std::atomic_flag &interrupt_requ
                             std::chrono::steady_clock::now() < deadline;
          ++i) {
         t1 += t_step;
-        if (status = star_0.integratorApply(t, t1, h); status > 0) {
+        if (status = star_0.integratorApply(t, t1, h, 0.); status > 0) {
             infra_context.logger_.error("main status = {}", status);
             record.discard();
             return status;

@@ -31,11 +31,6 @@ class PostNewtonian : public Metric<T> {
   public:
     PostNewtonian(int PN) : PN_(PN) {};
     std::string name() const override { return "Post-Newtonian"; }
-    int angularMomentumCarterConstantToAlphaBeta([[maybe_unused]] T l, [[maybe_unused]] T q2, [[maybe_unused]] T cos_theta,
-                                                 [[maybe_unused]] T sin_theta, [[maybe_unused]] T &alpha,
-                                                 [[maybe_unused]] T &abs_beta) const override {
-        return StatusCode::NOT_IMPLEMENTED;
-    }
     // harmonic radius r, u = 1/r. At nPN keep g_tt through u^(n+1) and the spatial factors through u^n.
     // fSP scales the orbital corrections only.
     int metricTensor(const boost::numeric::ublas::bounded_vector<T, 8> &position,
@@ -67,10 +62,6 @@ class PostNewtonian : public Metric<T> {
         metric(3, 3) = metric(2, 2) * power2(sinTheta(position[2]));
         return StatusCode::SUCCESS;
     }
-    T dotProduct3D(const boost::numeric::ublas::bounded_vector<T, 8> &position, T x1, T x2, T x3, T y1, T y2,
-                   T y3) const override {
-        return dotProduct4D(position, 0., x1, x2, x3, 0., y1, y2, y3);
-    }
     T dotProduct4D(const boost::numeric::ublas::bounded_vector<T, 8> &position, T x0, T x1, T x2, T x3, T y0, T y1, T y2,
                    T y3) const override {
         boost::numeric::ublas::bounded_matrix<T, 4, 4> metric;
@@ -78,11 +69,6 @@ class PostNewtonian : public Metric<T> {
             return std::numeric_limits<T>::quiet_NaN();
         }
         return metric(0, 0) * x0 * y0 + metric(1, 1) * x1 * y1 + metric(2, 2) * x2 * y2 + metric(3, 3) * x3 * y3;
-    }
-    T distanceSquare(const boost::numeric::ublas::bounded_vector<T, 8> &x, const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                     bool include_time) const override {
-        const T dt = include_time ? x[0] - y[0] : T{0.}, dr = x[1] - y[1], dtheta = x[2] - y[2], dphi = x[3] - y[3];
-        return dotProduct4D(x, dt, dr, dtheta, dphi, dt, dr, dtheta, dphi);
     }
     int lagrangianToHamiltonian([[maybe_unused]] boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
         return StatusCode::NOT_IMPLEMENTED;
@@ -94,18 +80,21 @@ class PostNewtonian : public Metric<T> {
     int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                   const T r_object, const T theta_object, const T phi_object,
                   [[maybe_unused]] const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
-                  boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy, T relative_accuracy,
-                  const InfraContext &infra_context) const override {
+                  boost::numeric::ublas::bounded_vector<T, 8> &photon_object,
+                  boost::numeric::ublas::bounded_vector<T, 8> &photon_observer, T &photon_emission_time, T absolute_accuracy,
+                  T relative_accuracy, const InfraContext &infra_context) const override {
         using std::cos, std::isfinite, std::sin;
+        photon_observer.clear();
         if (r_observer <= 0. || r_object <= 0. || !isfinite(r_observer) || !isfinite(r_object)) {
             return StatusCode::DOMAIN_ERROR;
         }
         const T sin_theta_object = sinTheta(theta_object);
-        photon[1] = r_object * sin_theta_object * cos(phi_object);
-        photon[2] = r_object * sin_theta_object * sin(phi_object);
-        photon[3] = r_object * cosTheta(theta_object);
-        const T dx = r_observer * sin_theta_observer - photon[1], dz = r_observer * cos_theta_observer - photon[3];
-        const T distance = boost::math::hypot(dx, photon[2], dz);
+        photon_object[1] = r_object * sin_theta_object * cos(phi_object);
+        photon_object[2] = r_object * sin_theta_object * sin(phi_object);
+        photon_object[3] = r_object * cosTheta(theta_object);
+        const T dx = r_observer * sin_theta_observer - photon_object[1],
+                dz = r_observer * cos_theta_observer - photon_object[3];
+        const T distance = boost::math::hypot(dx, photon_object[2], dz);
         if (distance == 0.) {
             return StatusCode::DIVISION_BY_ZERO;
         }
@@ -115,16 +104,16 @@ class PostNewtonian : public Metric<T> {
             return StatusCode::DOMAIN_ERROR;
         }
         const T scale = r_observer / depth;
-        alpha = scale * photon[2];
-        beta = scale * (photon[3] * sin_theta_observer - photon[1] * cos_theta_observer);
+        alpha = scale * photon_object[2];
+        beta = scale * (photon_object[3] * sin_theta_observer - photon_object[1] * cos_theta_observer);
         const T distance_1 = 1. / distance;
-        photon_time = r_observer - distance;
-        photon[0] = -distance; // 0PM estimate of the affine interval
-        photon[4] = 1.;
-        photon[5] = dx * distance_1;
-        photon[6] = -photon[2] * distance_1;
-        photon[7] = dz * distance_1;
-        cartesianToSpherical(photon);
+        photon_emission_time = r_observer - distance;
+        photon_object[0] = -distance; // 0PM estimate of the affine interval
+        photon_object[4] = 1.;
+        photon_object[5] = dx * distance_1;
+        photon_object[6] = -photon_object[2] * distance_1;
+        photon_object[7] = dz * distance_1;
+        cartesianToSpherical(photon_object);
 
         // conserve -k_t = -g_tt / (dlambda/dt), with dlambda/dt = 1 at the observer.
         boost::numeric::ublas::bounded_vector<T, 8> observer;
@@ -139,10 +128,10 @@ class PostNewtonian : public Metric<T> {
         if (observer_lapse_squared <= 0. || !isfinite(observer_lapse_squared)) {
             return StatusCode::DOMAIN_ERROR;
         }
-        if (int status = metricTensor(photon, metric); status != StatusCode::SUCCESS) {
+        if (int status = metricTensor(photon_object, metric); status != StatusCode::SUCCESS) {
             return status;
         }
-        return normalizeNullGeodesic(photon, -metric(0, 0) / observer_lapse_squared);
+        return normalizeNullGeodesic(photon_object, -metric(0, 0) / observer_lapse_squared);
     }
     T energy(const boost::numeric::ublas::bounded_vector<T, 8> &y, TimeSystem time, DynamicalSystem dynamics) const override {
         using std::sin;
@@ -248,11 +237,9 @@ class PostNewtonian : public Metric<T> {
                                                 boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
-        if (dynamics == DynamicalSystem::HAMILTONIAN) {
-            return StatusCode::NOT_IMPLEMENTED;
-        }
+        system = nullptr;
         if (time != TimeSystem::T || dynamics != DynamicalSystem::LAGRANGIAN || motion != MotionMode::GEODESIC) {
-            throw std::logic_error("PostNewtonian::getIntegrationSystem() invaild");
+            return StatusCode::NOT_IMPLEMENTED;
         }
         system = [PN = this->PN_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
                                   boost::numeric::ublas::bounded_vector<T, 8> &dydt, [[maybe_unused]] T t) {
@@ -282,7 +269,7 @@ class PostNewtonian : public Metric<T> {
             const T B_r2 = B * r_2;
             dydt[4] = 2. * r_2 * C * rdot * y[4];
             dydt[5] = r_1 * v_tan2 - r_2 * A - B_r2 * y[5];
-            if (isPole(y[2])) {
+            if (poleSign(y[2]) != 0) {
                 dydt[6] = -(2. * y[5] * r_1 + B_r2) * y[6];
                 dydt[7] = 0.;
             } else {
@@ -337,11 +324,9 @@ class PN1 : public PostNewtonian<T> {
                                                 boost::numeric::ublas::bounded_vector<T, 8> &, T)> &system,
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
-        if (dynamics == DynamicalSystem::HAMILTONIAN) {
-            return StatusCode::NOT_IMPLEMENTED;
-        }
+        system = nullptr;
         if (time != TimeSystem::T || dynamics != DynamicalSystem::LAGRANGIAN || motion != MotionMode::GEODESIC) {
-            throw std::logic_error("PN1::getIntegrationSystem() invaild");
+            return StatusCode::NOT_IMPLEMENTED;
         }
         system = [PN1 = this->PN1_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
                                     boost::numeric::ublas::bounded_vector<T, 8> &dydt, [[maybe_unused]] T t) {
@@ -355,7 +340,7 @@ class PN1 : public PostNewtonian<T> {
             const T A = 1. + (v2 - 4. * r_1) * PN1, B_r2 = -4. * y[5] * PN1 * r_2;
             dydt[4] = 2. * r_2 * y[5] * y[4];
             dydt[5] = r_1 * v_tan2 - r_2 * A - B_r2 * y[5];
-            if (isPole(y[2])) {
+            if (poleSign(y[2]) != 0) {
                 dydt[6] = -(2. * y[5] * r_1 + B_r2) * y[6];
                 dydt[7] = 0.;
             } else {

@@ -36,9 +36,7 @@ class LevenbergMarquardtSolver : public NonlinearSystemSolver<T, N, Parameter> {
     boost::numeric::ublas::permutation_matrix<std::size_t> permutation_;
 
   public:
-    LevenbergMarquardtSolver(int (*function)(const boost::numeric::ublas::bounded_vector<T, N> &,
-                                             boost::numeric::ublas::bounded_vector<T, N> &, Parameter &),
-                             Parameter &params)
+    LevenbergMarquardtSolver(typename NonlinearSystemSolver<T, N, Parameter>::Function function, Parameter &params)
         : NonlinearSystemSolver<T, N, Parameter>(function, params), permutation_(N) {}
     int set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
         namespace ublas = boost::numeric::ublas;

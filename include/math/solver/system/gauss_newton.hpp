@@ -11,19 +11,15 @@
 
 #pragma once
 
+#include <algorithm>
 #include <numeric>
-#include <type_traits>
 
 #include "infra/status.hpp"
 #include "math/solver/system/nonlinear_system.hpp"
 
 namespace sbody {
-template <typename T, std::size_t N, typename Parameter,
-          template <typename, std::size_t, typename> class System = NonlinearSystemSolver>
-class GaussNewtonSolver : public System<T, N, Parameter> {
-    using Base = System<T, N, Parameter>;
-    static constexpr bool ANALYTIC = std::is_same_v<Base, NonlinearSystemAnalyticSolver<T, N, Parameter>>;
-
+template <typename T, std::size_t N, typename Parameter>
+class GaussNewtonSolver : public NonlinearSystemSolver<T, N, Parameter> {
   protected:
     T trust_radius_;
     T epsilon_coefficient_;
@@ -37,13 +33,13 @@ class GaussNewtonSolver : public System<T, N, Parameter> {
     boost::numeric::ublas::permutation_matrix<std::size_t> permutation_{N};
 
   public:
-    using Base::Base;
+    using NonlinearSystemSolver<T, N, Parameter>::NonlinearSystemSolver;
 
     int set(const boost::numeric::ublas::bounded_vector<T, N> &x, T trust_radius = 0.) {
         namespace ublas = boost::numeric::ublas;
         this->x_ = x;
         int status;
-        if constexpr (ANALYTIC) {
+        if (this->analytic_columns_.any()) {
             status = this->eval(this->x_, this->f_, jacobian_);
         } else {
             status = this->scaleX();
@@ -95,10 +91,17 @@ class GaussNewtonSolver : public System<T, N, Parameter> {
         }
         x_trial_ = this->x_ + this->dx_;
         bool scaled = false;
-        if constexpr (ANALYTIC) {
+        if (this->analytic_columns_.any()) {
             status = this->eval(x_trial_, f_trial_, work);
         } else {
             status = this->scaleX(x_trial_, f_trial_, scaled);
+        }
+        if (status == StatusCode::DOMAIN_ERROR) {
+            // Limit the retry by the failed step even when the full Newton step was inside the trust region.
+            trust_radius_ = T{0.25} * std::min(trust_radius_, dx_norm);
+            // Restore callback caches without overwriting the accepted residual or analytic columns.
+            status = this->eval(this->x_, f_trial_);
+            return status == StatusCode::SUCCESS ? StatusCode::CONTINUE : status;
         }
         if (status != StatusCode::SUCCESS) {
             return status;
@@ -118,12 +121,8 @@ class GaussNewtonSolver : public System<T, N, Parameter> {
             // x_trial_ is better than x_
             this->x_ = x_trial_;
             this->f_ = f_trial_;
-            if constexpr (ANALYTIC) {
-                for (std::size_t j = 0; j < N; ++j) {
-                    if (this->analytic_columns_[j]) {
-                        ublas::column(jacobian_, j) = ublas::column(work, j);
-                    }
-                }
+            if (this->analytic_columns_.any()) {
+                jacobian_ = work;
             }
             f_norm_square_ = f_trial_norm_square;
             return StatusCode::SUCCESS;

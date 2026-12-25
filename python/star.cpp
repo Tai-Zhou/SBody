@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <limits>
 #include <memory>
 
 #include <boost/algorithm/algorithm.hpp>
@@ -59,11 +60,17 @@ double calculatePericenterTime(double mass, int metric, double fSP, double R, do
     }
     auto star_0 =
         Particle(*main_metric, TimeSystem::T, DynamicalSystem::LAGRANGIAN, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false);
+    int status;
     if (metric == 2) {
-        star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
-                                           0., 0.);
+        status = star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node,
+                                                    boost::math::constants::pi<double>(), 0., 0.);
     } else {
-        star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(), 0., 0.);
+        status = star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
+                                            0., 0.);
+    }
+    if (status != StatusCode::SUCCESS) {
+        infra_context.logger_.error("Star initialization failed with status {}", status);
+        return std::numeric_limits<double>::quiet_NaN();
     }
     double h = 1., last_radius = std::numeric_limits<double>::infinity(), t0;
     ublas::bounded_vector<double, 8> position;
@@ -72,22 +79,31 @@ double calculatePericenterTime(double mass, int metric, double fSP, double R, do
     if (metric == 0) {
         t0 = position[1] * cosTheta(position[2]);
     } else {
-        view_ptr->trace(position, TimeSystem::T, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, false, infra_context);
+        status = view_ptr->trace(position, TimeSystem::T, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, false,
+                                 infra_context);
+        if (status != StatusCode::SUCCESS) {
+            infra_context.logger_.error("Star trace failed with status {}", status);
+            return std::numeric_limits<double>::quiet_NaN();
+        }
         t0 = record[3] / unit.s;
     }
-    int status = 0;
     while (true) {
-        status = star_0.integratorApply(t, tStep, h);
-        if (status > 0) {
-            infra_context.logger_.error("main status = {}", status);
+        status = star_0.integratorApply(t, tStep, h, 0.);
+        if (status != StatusCode::SUCCESS) {
+            infra_context.logger_.error("Star integration failed with status {}", status);
+            return std::numeric_limits<double>::quiet_NaN();
         }
         star_0.position(position);
         if (position[1] > last_radius) {
             if (metric == 0) {
                 return (tStep + t0 - position[1] * cosTheta(position[2])) / unit.yr + 2002.;
             } else {
-                view_ptr->trace(position, TimeSystem::T, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true,
-                                infra_context);
+                status = view_ptr->trace(position, TimeSystem::T, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true,
+                                         infra_context);
+                if (status != StatusCode::SUCCESS) {
+                    infra_context.logger_.error("Star trace failed with status {}", status);
+                    return std::numeric_limits<double>::quiet_NaN();
+                }
                 return (tStep + (t0 * unit.s - record[3])) / unit.yr + 2002.;
             }
         }
@@ -121,16 +137,22 @@ py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, 
     TimeSystem star_time = TimeSystem::T;
     Particle<double> star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC,
                             false);
+    int status;
     if (metric == 2) {
-        star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
-                                           0., 0.);
+        status = star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node,
+                                                    boost::math::constants::pi<double>(), 0., 0.);
     } else {
-        star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(), 0., 0.);
+        status = star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
+                                            0., 0.);
+    }
+    if (status != StatusCode::SUCCESS) {
+        infra_context.logger_.error("Star initialization failed with status {}", status);
+        return py::array_t<double>();
     }
     double h = -1.;
-    int status = 0;
-    if (status = star_0.integratorApply(t, 0., h); status != 0) {
-        py::print("[!] IntegratorApply status =", status);
+    if (status = star_0.integratorApply(t, 0., h, 0.); status != StatusCode::SUCCESS) {
+        infra_context.logger_.error("Star integration failed with status {}", status);
+        return py::array_t<double>();
     }
     h = 1.;
     auto result = py::array_t<double>(tStepNumber * 14);
@@ -139,9 +161,10 @@ py::array_t<double> calculateFullStarOrbit(double mass, int metric, double fSP, 
     ublas::bounded_vector<double, 5> record;
     for (size_t i = 0; i < tStepNumber; ++i) {
         tStep += tRec;
-        status = star_0.integratorApply(t, tStep, h);
-        if (status > 0) {
-            infra_context.logger_.error("main status = {}", status);
+        status = star_0.integratorApply(t, tStep, h, 0.);
+        if (status != StatusCode::SUCCESS) {
+            infra_context.logger_.error("Star integration failed with status {}", status);
+            return py::array_t<double>();
         }
         star_0.position(position);
         if (view_ptr && view_ptr->trace(position, star_time, record, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false, true,
@@ -189,17 +212,26 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
         main_metric = make_unique<Schwarzschild<double>>();
         view_ptr = make_unique<View<double>>(*main_metric, R, 0.25 * boost::math::constants::pi<double>(), 0.);
     }
+    if (!view_ptr && (ray_tracing || gr_time_delay)) {
+        infra_context.logger_.error("Star tracing is unavailable for metric {}", metric);
+        return py::array_t<double>();
+    }
     TimeSystem star_time = TimeSystem::T;
     Particle star_0(*main_metric, star_time, DynamicalSystem::LAGRANGIAN, STAR_TRACE_ABS_ACC, STAR_TRACE_REL_ACC, false);
     double z0, t0, last_obs_time = 2002., this_obs_time;
     ublas::bounded_vector<double, 8> last_position, this_position, cartesian_position;
     ublas::bounded_vector<double, 5> last_view_info, this_view_info;
+    int status;
     if (metric == 2) {
-        star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, 0.,
-                                           0.25 * boost::math::constants::pi<double>(), 0.);
+        status = star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, 0.,
+                                                    0.25 * boost::math::constants::pi<double>(), 0.);
     } else {
-        star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, 0.,
-                                   0.25 * boost::math::constants::pi<double>(), 0.);
+        status = star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, 0.,
+                                            0.25 * boost::math::constants::pi<double>(), 0.);
+    }
+    if (status != StatusCode::SUCCESS) {
+        infra_context.logger_.error("Star initialization failed with status {}", status);
+        return py::array_t<double>();
     }
     star_0.position(last_position);
     z0 = last_position[1] * cosTheta(last_position[2]);
@@ -212,16 +244,21 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
         t0 = last_view_info[3] / unit.s;
     }
     if (metric == 2) {
-        star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
-                                           0.25 * boost::math::constants::pi<double>(), 0.);
+        status = star_0.initializeKeplerianHarmonic(a, e, inclination, periapsis, ascending_node,
+                                                    boost::math::constants::pi<double>(),
+                                                    0.25 * boost::math::constants::pi<double>(), 0.);
     } else {
-        star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
-                                   0.25 * boost::math::constants::pi<double>(), 0.);
+        status = star_0.initializeKeplerian(a, e, inclination, periapsis, ascending_node, boost::math::constants::pi<double>(),
+                                            0.25 * boost::math::constants::pi<double>(), 0.);
+    }
+    if (status != StatusCode::SUCCESS) {
+        infra_context.logger_.error("Star initialization failed with status {}", status);
+        return py::array_t<double>();
     }
     double h = -1.;
-    int status = 0;
-    if (status = star_0.integratorApply(t, 0., h); status != 0) {
-        py::print("[!] IntegratorApply status =", status);
+    if (status = star_0.integratorApply(t, 0., h, 0.); status != StatusCode::SUCCESS) {
+        infra_context.logger_.error("Star integration failed with status {}", status);
+        return py::array_t<double>();
     }
     h = 1.;
     std::size_t idx = 0, size = obs_time.size();
@@ -229,8 +266,9 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
     double *result_ptr = result.mutable_data();
     while (true) {
         tStep += tRec;
-        if (status = star_0.integratorApply(t, tStep, h); status != 0) {
-            py::print("[!] IntegratorApply status =", status);
+        if (status = star_0.integratorApply(t, tStep, h, 0.); status != StatusCode::SUCCESS) {
+            infra_context.logger_.error("Star integration failed with status {}", status);
+            return py::array_t<double>();
         }
         star_0.position(this_position);
         if (metric == 2) {
@@ -319,6 +357,9 @@ double starChi2(py::array_t<double> x, int metric, int gr_switch, py::array_t<do
     }
     auto obs_data = calculateStarOrbit(x.at(0), metric, x.at(7), x.at(3), x.at(13), x.at(8), x.at(9), x.at(10), x.at(11),
                                        x.at(12), gr_switch > 0, (gr_switch & 4) > 0, obs_time);
+    if (obs_data.size() == 0) {
+        return std::numeric_limits<double>::infinity();
+    }
     double redshift_prob = 0., ra_prob = 0., dec_prob = 0.;
     const int size = obs_redshift.size();
     if (gr_switch & 1) {

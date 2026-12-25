@@ -14,6 +14,7 @@
 #include <cmath>
 
 #include <boost/math/constants/constants.hpp>
+#include <boost/numeric/odeint.hpp>
 #include <boost/test/included/unit_test.hpp>
 
 #include "math/geometry.hpp"
@@ -67,6 +68,7 @@ BOOST_AUTO_TEST_CASE(TestSinTheta) {
 
 BOOST_AUTO_TEST_CASE(TestCosTheta) {
     BOOST_CHECK_CLOSE_FRACTION(cosTheta(0.), 1., RELATIVE_TOLERANCE);
+    BOOST_CHECK_CLOSE_FRACTION(cosTheta(-0.), -1., RELATIVE_TOLERANCE);
     BOOST_CHECK_CLOSE_FRACTION(cosTheta(M_PI / 4.), M_SQRT1_2, RELATIVE_TOLERANCE);
     BOOST_CHECK_SMALL(cosTheta(M_PI / 2.), ABSOLUTE_TOLERANCE);
     BOOST_CHECK_CLOSE_FRACTION(cosTheta(3. * M_PI / 4.), -M_SQRT1_2, RELATIVE_TOLERANCE);
@@ -75,21 +77,104 @@ BOOST_AUTO_TEST_CASE(TestCosTheta) {
     BOOST_CHECK_CLOSE_FRACTION(cosTheta(-M_PI / 4.), -M_SQRT1_2, RELATIVE_TOLERANCE);
 }
 
-BOOST_AUTO_TEST_CASE(TestIsPole) {
+BOOST_AUTO_TEST_CASE(TestPoleSign) {
     constexpr double PI = boost::math::constants::pi<double>();
-    BOOST_CHECK(isPole(0.));
-    BOOST_CHECK(isPole(-0.));
-    BOOST_CHECK(isPole(PI));
-    BOOST_CHECK(!isPole(std::nextafter(0., 1.)));
-    BOOST_CHECK(!isPole(std::nextafter(PI, 0.)));
-    BOOST_CHECK(!isPole(std::nextafter(0., -1.)));
+    BOOST_CHECK_EQUAL(poleSign(0.), 1);
+    BOOST_CHECK_EQUAL(poleSign(-0.), -1);
+    BOOST_CHECK_EQUAL(poleSign(PI), -1);
+    BOOST_CHECK_EQUAL(poleSign(std::nextafter(0., 1.)), 0);
+    BOOST_CHECK_EQUAL(poleSign(std::nextafter(PI, 0.)), 0);
+    BOOST_CHECK_EQUAL(poleSign(std::nextafter(0., -1.)), 0);
 
     boost::numeric::ublas::bounded_vector<double, 8> state;
     state.clear();
     state[2] = PI;
     double previous_theta = 0.75 * PI;
     mapTheta(state, previous_theta);
-    BOOST_CHECK(isPole(state[2]));
+    BOOST_CHECK_EQUAL(poleSign(state[2]), -1);
+    BOOST_CHECK_EQUAL(poleSign(previous_theta), -1);
+}
+
+BOOST_AUTO_TEST_CASE(TestScalarMapTheta) {
+    constexpr double PI = boost::math::constants::pi<double>();
+    constexpr double HALF_PI = boost::math::constants::half_pi<double>();
+    BOOST_CHECK_EQUAL(poleSign(mapTheta(0.)), 1);
+    BOOST_CHECK_EQUAL(poleSign(mapTheta(-0.)), -1);
+    BOOST_CHECK_EQUAL(poleSign(mapTheta(PI)), -1);
+    BOOST_CHECK_EQUAL(mapTheta(-HALF_PI), HALF_PI);
+    BOOST_CHECK_EQUAL(mapTheta(HALF_PI), HALF_PI);
+    BOOST_CHECK_EQUAL(mapTheta(0.75 * PI), -0.25 * PI);
+    for (double theta : {0.1, -0.1, std::nextafter(HALF_PI, PI), std::nextafter(PI, 0.)}) {
+        const double folded = mapTheta(theta);
+        BOOST_CHECK_GT(folded, -HALF_PI);
+        BOOST_CHECK_LE(folded, HALF_PI);
+        BOOST_CHECK_EQUAL(poleSign(folded), 0);
+        BOOST_CHECK_EQUAL(mapTheta(folded), folded);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestThetaDifference) {
+    constexpr double PI = boost::math::constants::pi<double>();
+    BOOST_CHECK_EQUAL(thetaDifference(0., -0.), -PI);
+    BOOST_CHECK_EQUAL(thetaDifference(-0., 0.), PI);
+    BOOST_CHECK_EQUAL(thetaDifference(PI, -0.), 0.);
+    BOOST_CHECK_EQUAL(thetaDifference(-1e-18, -0.), -1e-18);
+    BOOST_CHECK_EQUAL(thetaDifference(PI, -1e-18), 1e-18);
+    BOOST_CHECK_EQUAL(thetaDifference(-1e-18, PI), -1e-18);
+    for (double x : {0., 0.3, PI / 2., PI - 0.25, PI}) {
+        for (double y : {0., 0.3, PI / 2., PI - 0.25, PI}) {
+            for (double first : {x, mapTheta(x)}) {
+                for (double second : {y, mapTheta(y)}) {
+                    BOOST_CHECK_SMALL(thetaDifference(first, second) - (x - y), ABSOLUTE_TOLERANCE);
+                }
+            }
+        }
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestMapThetaAtPoles) {
+    namespace odeint = boost::numeric::odeint;
+    using State = boost::numeric::ublas::bounded_vector<double, 8>;
+    constexpr double PI = boost::math::constants::pi<double>();
+    auto stepper = odeint::make_dense_output(1e-13, 1e-13, odeint::runge_kutta_dopri5<State>());
+    auto check = [&](double previous, double raw, double expected, bool reflect, double phi = 0.3) {
+        BOOST_TEST_CONTEXT("previous=" << previous << " raw=" << raw << " phi=" << phi) {
+            State state;
+            state.clear();
+            state[1] = 10.;
+            state[2] = raw;
+            state[3] = phi;
+            state[6] = 0.2;
+            stepper.initialize(state, 2., -0.1);
+            double dense_previous = previous;
+            mapTheta(state, previous);
+            denseStepperMapTheta(stepper, dense_previous);
+            for (double theta : {state[2], previous, stepper.current_state()[2], dense_previous}) {
+                BOOST_CHECK_SMALL(theta - expected, ABSOLUTE_TOLERANCE);
+                BOOST_CHECK_EQUAL(std::signbit(theta), std::signbit(expected));
+            }
+            BOOST_CHECK_EQUAL(stepper.current_time(), 2.);
+            BOOST_CHECK_EQUAL(stepper.current_time_step(), -0.1);
+            for (const auto &mapped : {state, stepper.current_state()}) {
+                BOOST_CHECK_EQUAL(mapped[3], reflect ? phi - PI : phi);
+                BOOST_CHECK_EQUAL(mapped[6], reflect ? -0.2 : 0.2);
+            }
+        }
+    };
+    for (double sign : {1., -1.}) {
+        const double pole = std::copysign(0., sign);
+        check(sign * 0.1, -pole, pole, false);
+        check(pole, 0., pole, false);
+        check(pole, sign * 0.1, sign * 0.1, false);
+        check(pole, -sign * 0.1, sign * 0.1, true);
+        check(sign * 0.1, -sign * 0.1, sign * 0.1, true);
+        check(sign * 0.1, -sign * 0.1, sign * 0.1, true, 1.5 * PI);
+        check(sign * 1.5, sign * 1.6, sign * (1.6 - PI), false);
+    }
+    check(PI - 0.1, PI, -0., false);
+    check(PI, PI - 0.1, -0.1, false);
+    check(PI, PI + 0.1, -0.1, true);
+    check(PI - 0.1, PI + 0.1, -0.1, true);
 }
 
 BOOST_AUTO_TEST_CASE(TestDotCross) {
@@ -187,23 +272,17 @@ BOOST_AUTO_TEST_CASE(TestCartesianSphericalRoundTrip) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(TestModBy2Pi) {
-    BOOST_CHECK_SMALL(modBy2Pi(0.), ABSOLUTE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(modBy2Pi(M_PI), M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_SMALL(modBy2Pi(2. * M_PI), ABSOLUTE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(modBy2Pi(3. * M_PI), M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(modBy2Pi(-M_PI), M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(modBy2Pi(5. * M_PI), M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(modBy2Pi(0.5 * M_PI), 0.5 * M_PI, RELATIVE_TOLERANCE);
-}
-
-BOOST_AUTO_TEST_CASE(TestPhiDifference) {
-    BOOST_CHECK_SMALL(phiDifference(0.), ABSOLUTE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(phiDifference(M_PI), -M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_SMALL(phiDifference(2. * M_PI), ABSOLUTE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(phiDifference(3. * M_PI), -M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(phiDifference(-M_PI), -M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(phiDifference(0.5 * M_PI), 0.5 * M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(phiDifference(1.5 * M_PI), -0.5 * M_PI, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(phiDifference(-0.5 * M_PI), -0.5 * M_PI, RELATIVE_TOLERANCE);
+BOOST_AUTO_TEST_CASE(TestWrapToPi) {
+    constexpr double PI = boost::math::constants::pi<double>();
+    for (double angle : {0., 0.5 * PI, -0.5 * PI, std::nextafter(PI, 0.), std::nextafter(-PI, 0.)}) {
+        BOOST_CHECK_EQUAL(wrapToPi(angle), angle);
+    }
+    for (double angle : {-3. * PI, -PI, PI, 3. * PI, 5. * PI}) {
+        BOOST_CHECK_EQUAL(wrapToPi(angle), -PI);
+    }
+    BOOST_CHECK_EQUAL(wrapToPi(std::nextafter(PI, 2. * PI)), std::nextafter(-PI, 0.));
+    BOOST_CHECK_EQUAL(wrapToPi(std::nextafter(-PI, -2. * PI)), std::nextafter(PI, 0.));
+    BOOST_CHECK_EQUAL(wrapToPi(2. * PI), 0.);
+    BOOST_CHECK_EQUAL(wrapToPi(1.5 * PI), -0.5 * PI);
+    BOOST_CHECK_EQUAL(wrapToPi(-1.5 * PI), 0.5 * PI);
 }

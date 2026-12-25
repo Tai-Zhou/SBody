@@ -28,7 +28,6 @@ constexpr FILE *SBOPY_STD_ERR = nullptr;
 
 void bindDiskModule(py::module_ &m);
 void bindHotspotModule(py::module_ &m);
-void bindShadowModule(py::module_ &m);
 void bindStarModule(py::module_ &m);
 void bindTraceModule(py::module_ &m);
 
@@ -89,7 +88,7 @@ PYBIND11_MODULE(sbopy, m) {
     m.doc() = R"pbdoc(
         Python bindings for SBody scientific calculations.
 
-        The module exposes orbital, photon-tracing, shadow, disk, and special-function
+        The module exposes orbital, photon-tracing, disk, and special-function
         interfaces implemented by the SBody C++ library.
     )pbdoc";
 
@@ -140,7 +139,6 @@ PYBIND11_MODULE(sbopy, m) {
 
     // bindDiskModule(m);
     bindHotspotModule(m);
-    bindShadowModule(m);
     bindStarModule(m);
     bindTraceModule(m);
 

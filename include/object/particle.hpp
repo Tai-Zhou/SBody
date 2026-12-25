@@ -12,10 +12,11 @@
 #pragma once
 
 #include <algorithm>
-#include <boost/math/special_functions/fpclassify.hpp>
 #include <cmath>
+#include <cstddef>
 #include <functional>
 
+#include <boost/math/special_functions/fpclassify.hpp>
 #include <boost/numeric/odeint.hpp>
 #include <boost/numeric/odeint/stepper/controlled_step_result.hpp>
 
@@ -63,6 +64,7 @@ class Particle : public Object<T> {
     T position(std::size_t idx) { return position_[idx]; }
     void position(T *position) { std::copy(position_.begin(), position_.end(), position); }
     void position(boost::numeric::ublas::bounded_vector<T, 8> &position) { position = position_; }
+    void setPosition(const boost::numeric::ublas::bounded_vector<T, 8> &position) { position_ = position; }
     // [ORB-13] formulas/orb/orbit.py
     int initializeKeplerian(T a, T e, T inclination, T periapsis, T ascending_node, T true_anomaly, T observer_inclination = 0.,
                             T observer_rotation = 0.) {
@@ -88,7 +90,7 @@ class Particle : public Object<T> {
             position_[7] = 0.;
         } else {
             const T vphi = sqrt((1 - e * e) * a) / r,
-                    vr = copysign(squareRoot(2. / r - 1. / a - vphi * vphi), phiDifference(true_anomaly));
+                    vr = copysign(squareRoot(2. / r - 1. / a - vphi * vphi), wrapToPi(true_anomaly));
             const T tp5 = vphi * sin(periapsis) - vr * cos(periapsis),
                     tp6 = -(vphi * cos(periapsis) + vr * sin(periapsis)) * cos(inclination);
             const T xp5 = tp5 * cos(ascending_node) - tp6 * sin(ascending_node),
@@ -271,8 +273,11 @@ class Particle : public Object<T> {
     // [ORB-13] formulas/orb/orbit.py
     int initializeKeplerianHarmonic(T a, T e, T inclination, T periapsis, T ascending_node, T true_anomaly,
                                     T observer_inclination, T observer_rotation) {
-        initializeKeplerian(a, e, inclination, periapsis, ascending_node, true_anomaly, observer_inclination,
-                            observer_rotation);
+        if (int status = initializeKeplerian(a, e, inclination, periapsis, ascending_node, true_anomaly, observer_inclination,
+                                             observer_rotation);
+            status != StatusCode::SUCCESS) {
+            return status;
+        }
         position_[1] += 1.;
         return this->metric_.normalizeTimelikeGeodesic(position_);
     }
@@ -287,16 +292,20 @@ class Particle : public Object<T> {
         position_[1] = r;
         position_[2] = boost::math::constants::half_pi<T>();
         position_[3] = phi;
-        if (fixed_) {
-            position_[5] = 0.;
-            position_[6] = 0.;
-            position_[7] = 0.;
-        } else {
-            position_[5] = 0.;
-            position_[6] = 0.;
-            position_[7] = v_phi_ratio / (r * sqrt(r));
+        position_[5] = 0.;
+        position_[6] = 0.;
+        position_[7] = fixed_ ? 0. : v_phi_ratio / (r * sqrt(r));
+        if (int status = this->metric_.normalizeTimelikeGeodesic(position_); status != StatusCode::SUCCESS) {
+            return status;
         }
-        return this->metric_.normalizeTimelikeGeodesic(position_);
+        if (time_ == TimeSystem::TAU) {
+            if (position_[4] <= 0.) {
+                return StatusCode::DOMAIN_ERROR;
+            }
+            position_[4] = 1. / position_[4];
+            position_[7] *= position_[4];
+        }
+        return StatusCode::SUCCESS;
     }
     // [ORB-09] formulas/orb/orbit.py
     int initializeConical(T r, T theta, T phi, T v_r, T v_phi, bool fixed_energy) {
@@ -344,15 +353,24 @@ class Particle : public Object<T> {
         }
         return this->metric_.normalizeTimelikeGeodesic(position_);
     }
-    int integratorApply(T &t, T t1, T &h, std::size_t max_iteration = 10000) {
+    static constexpr std::size_t DEFAULT_MAX_ITERATIONS = 10'000;
+
+    // Stop at the first accepted step below cutoff_radius. Pass zero to disable the cutoff.
+    int integratorApply(T &t, T t1, T &h, T cutoff_radius, std::size_t max_iteration = DEFAULT_MAX_ITERATIONS) {
         using boost::math::isfinite;
         using std::abs, std::copysign, std::isfinite, std::nextafter, std::sqrt;
+        if (cutoff_radius > 0. && position_[1] < cutoff_radius) {
+            return StatusCode::FALL_INTO_BLACK_HOLE;
+        }
         if (fixed_) {
             t = t1;
             return StatusCode::SUCCESS;
         }
         if (t == t1) {
             return StatusCode::SUCCESS;
+        }
+        if (!integration_system_) {
+            return StatusCode::NOT_IMPLEMENTED;
         }
         if (h == 0.) {
             h = abs(t1 - t);
@@ -379,6 +397,9 @@ class Particle : public Object<T> {
                             return StatusCode::NUMERIC_ERROR;
                         }
                         mapTheta(position_, last_theta);
+                        if (cutoff_radius > 0. && position_[1] < cutoff_radius) {
+                            return StatusCode::FALL_INTO_BLACK_HOLE;
+                        }
                     } else if (t + h == t) {
                         return StatusCode::STEP_SIZE_TOO_SMALL;
                     }
@@ -403,6 +424,9 @@ class Particle : public Object<T> {
                             return StatusCode::NUMERIC_ERROR;
                         }
                         mapTheta(position_, last_theta);
+                        if (cutoff_radius > 0. && position_[1] < cutoff_radius) {
+                            return StatusCode::FALL_INTO_BLACK_HOLE;
+                        }
                     } else if (t + h == t) {
                         return StatusCode::STEP_SIZE_TOO_SMALL;
                     }
@@ -418,6 +442,9 @@ class Particle : public Object<T> {
         if (fixed_) {
             t += h;
             return StatusCode::SUCCESS;
+        }
+        if (!integration_system_) {
+            return StatusCode::NOT_IMPLEMENTED;
         }
         if (t + h == t) {
             return StatusCode::STEP_SIZE_TOO_SMALL;
@@ -469,8 +496,9 @@ class Particle : public Object<T> {
     T dotProduct(const VecExp1 &x, const VecExp2 &y, bool include_time) const {
         return this->metric_.dotProduct(position_, x, y, include_time);
     }
-    int localInertialFrame(boost::numeric::ublas::bounded_matrix<T, 4, 4> &coordinate) const {
-        return this->metric_.localInertialFrame(position_, time_, coordinate);
+    int localInertialFrame(boost::numeric::ublas::bounded_matrix<T, 4, 4> &frame,
+                           boost::numeric::ublas::bounded_matrix<T, 4, 4> &dual_frame) const {
+        return this->metric_.localInertialFrame(position_, time_, frame, dual_frame);
     }
     T energy() const { return this->metric_.energy(position_, time_, coordinate_); }
     T angularMomentum() const { return this->metric_.angularMomentum(position_, time_, coordinate_); }
@@ -492,15 +520,26 @@ class Star : public Particle<T> {
           radius_square_(radius * radius) {}
     bool hit(const boost::numeric::ublas::bounded_vector<T, 8> &current,
              const boost::numeric::ublas::bounded_vector<T, 8> &last) const override {
-        T a2 = this->metric_.distanceSquare(this->position_, current, 3);
-        if (a2 <= radius_square_) {
-            return true;
+        // Project the center onto the photon segment using the spatial metric at the center throughout.
+        const auto &center = this->position_;
+        const T dr = last[1] - current[1], dtheta = thetaDifference(last[2], current[2]), dphi = wrapToPi(last[3] - current[3]);
+        const T length2 = this->metric_.dotProduct4D(center, 0., dr, dtheta, dphi, 0., dr, dtheta, dphi);
+        if (length2 == 0.) {
+            return this->metric_.distanceSquare(center, current, false) <= radius_square_;
         }
-        T b2 = this->metric_.distanceSquare(this->position_, last, 3), c2 = this->metric_.distanceSquare(current, last, 3);
-        if (a2 + c2 > b2 && b2 + c2 > a2 && 2 * a2 * c2 - power2(a2 - b2 + c2) <= 4 * c2 * radius_square_) {
-            return true; // if min distance between current and last < radius, return 1;
+        if (!(length2 > 0.)) {
+            return false;
         }
-        return false;
+        T radial = center[1] - current[1], polar = thetaDifference(center[2], current[2]);
+        // Unwrap the center relative to the segment midpoint so both endpoints use the same azimuthal branch.
+        T azimuthal = wrapToPi(center[3] - current[3] - 0.5 * dphi) + 0.5 * dphi;
+        const T projection = this->metric_.dotProduct4D(center, 0., radial, polar, azimuthal, 0., dr, dtheta, dphi);
+        const T fraction = std::clamp<T>(projection / length2, 0., 1.);
+        // Project the displacement directly so the closest point needs no choice of polar chart.
+        radial -= fraction * dr;
+        polar -= fraction * dtheta;
+        azimuthal = wrapToPi(azimuthal - fraction * dphi);
+        return this->metric_.dotProduct4D(center, 0., radial, polar, azimuthal, 0., radial, polar, azimuthal) <= radius_square_;
     }
 };
 

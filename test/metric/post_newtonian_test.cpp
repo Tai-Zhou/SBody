@@ -35,6 +35,8 @@ BOOST_AUTO_TEST_CASE(TestHarmonicMetricTruncation) {
     y[5] = 0.1;
     y[6] = 0.02;
     y[7] = -0.03;
+    ublas::bounded_vector<double, 4> velocity = ublas::subrange(y, 4, 8);
+    velocity[0] = 1.;
     const InfraContext context(LogLevel::OFF);
     for (std::size_t i = 0; i < std::size(metrics); ++i) {
         BOOST_TEST_CONTEXT("model " << i) {
@@ -47,7 +49,8 @@ BOOST_AUTO_TEST_CASE(TestHarmonicMetricTruncation) {
             BOOST_CHECK_SMALL(g(3, 3) - angular[i] / 4., 1e-13);
             const double speed_squared = radial[i] * 0.01 + angular[i] * (0.0004 + 0.0009 / 4.);
             const double norm = speed_squared - lapse_squared[i];
-            BOOST_CHECK_SMALL(metric.dotProduct3D(y, y[5], y[6], y[7], y[5], y[6], y[7]) - speed_squared, 1e-14);
+            BOOST_CHECK_SMALL(metric.dotProduct(y, velocity, velocity, false) - speed_squared, 1e-14);
+            BOOST_CHECK_SMALL(metric.dotProduct(y, velocity, velocity, true) - norm, 1e-14);
             BOOST_CHECK_SMALL(metric.dotProduct4D(y, 1., y[5], y[6], y[7], 1., y[5], y[6], y[7]) - norm, 1e-14);
             State other = y;
             other[0] += 1.;
@@ -56,14 +59,20 @@ BOOST_AUTO_TEST_CASE(TestHarmonicMetricTruncation) {
             }
             BOOST_CHECK_SMALL(metric.distanceSquare(y, other, false) - speed_squared, 1e-14);
             BOOST_CHECK_SMALL(metric.distanceSquare(y, other, true) - norm, 1e-14);
+            other[3] += 2. * std::numbers::pi;
+            BOOST_CHECK_SMALL(metric.distanceSquare(y, other, false) - speed_squared, 1e-14);
+            BOOST_CHECK_SMALL(metric.distanceSquare(y, other, true) - norm, 1e-14);
             BOOST_REQUIRE_EQUAL(metric.normalizeTimelikeGeodesic(y), StatusCode::SUCCESS);
             BOOST_CHECK_SMALL(y[4] - std::sqrt(-norm), 1e-14);
 
-            State emitted, received;
+            State emitted, received = y;
             double alpha, beta, emission_time, arrival_time;
             BOOST_REQUIRE_EQUAL(metric.fastTrace(20., 0.9, std::sin(0.9), std::cos(0.9), y[1], y[2], y[3], y, alpha, beta,
-                                                 emitted, emission_time, 1e-14, 1e-14, context),
+                                                 emitted, received, emission_time, 1e-14, 1e-14, context),
                                 StatusCode::SUCCESS);
+            for (double component : received) {
+                BOOST_CHECK_EQUAL(component, 0.);
+            }
             BOOST_REQUIRE_EQUAL(metric.initializePhoton(received, arrival_time, alpha, beta, 20., 400., 0.9, std::sin(0.9)),
                                 StatusCode::SUCCESS);
             for (const auto &k : {emitted, received}) {

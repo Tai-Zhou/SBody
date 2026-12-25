@@ -66,17 +66,21 @@ T sinTheta(T theta) {
  */
 template <typename T>
 T cosTheta(T theta) {
-    using std::cos;
-    if (theta < 0.) {
+    using std::cos, std::signbit;
+    if (signbit(theta)) {
         return -cos(theta);
     }
     return cos(theta);
 }
 
-/// Tests for either exact pole in the standard or folded polar angle convention.
+/// Return +1 at the north pole (+0), -1 at the south pole (pi or -0), and 0 elsewhere.
 template <typename T>
-constexpr bool isPole(T theta) {
-    return theta == T{0.} || theta == boost::math::constants::pi<T>();
+constexpr int poleSign(T theta) {
+    using std::signbit;
+    if (theta == T{0.}) {
+        return signbit(theta) ? -1 : 1;
+    }
+    return theta == boost::math::constants::pi<T>() ? -1 : 0;
 }
 
 /**
@@ -424,75 +428,92 @@ void rotateSphericalAxisToLineOfSight(T sin_theta_observer, T cos_theta_observer
 }
 
 /**
- * @brief The modified spherical coordiante maps the polar angle from \f$\theta\in[0,\pi]\f$ to \f[
+ * @brief Wrap an angle to \f$[-\pi, \pi)\f$.
+ *
+ * @param phi \f$\phi\f$
+ * @return result
+ */
+// [MET-12] formulas/met/metric.py
+template <typename T>
+T wrapToPi(T phi) {
+    using std::remainder;
+    const T pi = boost::math::constants::pi<T>();
+    if (phi >= -pi && phi < pi) {
+        return phi;
+    }
+    const T wrapped = remainder(phi, boost::math::constants::two_pi<T>());
+    return wrapped == pi ? -pi : wrapped;
+}
+
+template <typename T>
+constexpr T mapTheta(T theta) {
+    const T half_pi = boost::math::constants::half_pi<T>();
+    if (theta > half_pi) { // (pi/2, pi] -> (-pi/2, -0]
+        return -(boost::math::constants::pi<T>() - theta);
+    }
+    if (theta <= -half_pi) {
+        return theta + boost::math::constants::pi<T>();
+    }
+    return theta;
+}
+
+/// Signed difference in physical colatitude for standard and folded angles.
+/// A negative sign bit (including -0) represents theta + pi.
+template <typename T>
+constexpr T thetaDifference(T x, T y) {
+    using std::signbit;
+    if (signbit(x) == signbit(y)) {
+        return x - y;
+    }
+    // Subtract pi from the standard angle to preserve small offsets from the south pole.
+    const T pi = boost::math::constants::pi<T>();
+    if (signbit(x)) {
+        return x - (y - pi);
+    }
+    return (x - pi) - y;
+}
+
+/**
+ * @brief The modified spherical coordinate maps the polar angle from \f$\theta\in[0,\pi]\f$ to \f[
  * \theta'\equiv\begin{cases}\theta & (\theta\leq\pi/2)\\
  * \theta-\pi & (\theta>\pi/2)\end{cases}.
  * \f]
+ * Preserve +0 at the north pole and -0 at the south pole. On arrival keep the
+ * incoming meridian until the trajectory crosses the axis.
  * @param y 8 dimensional vector
  * @param last_theta theta in the last integration step
  */
 template <typename T>
 void mapTheta(boost::numeric::ublas::bounded_vector<T, 8> &y, T &last_theta) {
-    if (oppositeSign(last_theta, y[2])) {
-        y[2] = -y[2];
-        y[3] += boost::math::constants::pi<T>();
-        y[6] = -y[6];
-    } else if (y[2] <= -boost::math::constants::half_pi<T>()) {
-        y[2] += boost::math::constants::pi<T>();
-    } else if (y[2] > boost::math::constants::half_pi<T>()) {
-        y[2] -= boost::math::constants::pi<T>();
+    using std::copysign, std::signbit;
+    const T pi = boost::math::constants::pi<T>();
+    if (y[2] == 0.) {
+        // Arithmetic cancellation can lose the sign of a folded south pole.
+        y[2] = copysign(T{0.}, last_theta);
+    } else if (y[2] == pi) {
+        y[2] = -T{0.};
+    } else {
+        // The first step may start in the standard chart and cross pi before folding.
+        if (signbit(last_theta) != signbit(y[2]) || y[2] > pi) {
+            y[2] = y[2] > pi ? pi - y[2] : -y[2];
+            y[3] = wrapToPi(y[3] + pi);
+            y[6] = -y[6];
+        }
+        y[2] = mapTheta(y[2]);
     }
     last_theta = y[2];
 }
 
 template <typename Stepper, typename T>
 void denseStepperMapTheta(Stepper &stepper, T &last_theta) {
-    T current_theta = stepper.current_state()[2];
-    if (oppositeSign(last_theta, current_theta)) {
-        boost::numeric::ublas::bounded_vector<T, 8> refreshed_state = stepper.current_state();
-        refreshed_state[2] = -refreshed_state[2];
-        refreshed_state[3] += boost::math::constants::pi<T>();
-        refreshed_state[6] = -refreshed_state[6];
-        stepper.initialize(refreshed_state, stepper.current_time(), stepper.current_time_step());
-        last_theta = refreshed_state[2];
-    } else if (current_theta <= -boost::math::constants::half_pi<T>()) {
-        boost::numeric::ublas::bounded_vector<T, 8> refreshed_state = stepper.current_state();
-        refreshed_state[2] += boost::math::constants::pi<T>();
-        stepper.initialize(refreshed_state, stepper.current_time(), stepper.current_time_step());
-        last_theta = refreshed_state[2];
-    } else if (current_theta > boost::math::constants::half_pi<T>()) {
-        boost::numeric::ublas::bounded_vector<T, 8> refreshed_state = stepper.current_state();
-        refreshed_state[2] -= boost::math::constants::pi<T>();
-        stepper.initialize(refreshed_state, stepper.current_time(), stepper.current_time_step());
-        last_theta = refreshed_state[2];
-    } else {
+    using std::signbit;
+    const T current_theta = stepper.current_state()[2], half_pi = boost::math::constants::half_pi<T>();
+    if (signbit(last_theta) == signbit(current_theta) && current_theta > -half_pi && current_theta <= half_pi) {
         last_theta = current_theta;
+        return;
     }
-}
-
-/**
- * @brief Return `phi` in \f$[0, 2\pi)\f$.
- *
- * @param phi \f$\phi\f$
- * @return result
- */
-// [MET-12] formulas/met/metric.py
-template <typename T>
-T modBy2Pi(T phi) {
-    using std::floor;
-    return phi - floor(phi / boost::math::constants::two_pi<T>()) * boost::math::constants::two_pi<T>();
-}
-
-/**
- * @brief Similar to `ModBy2Pi`, but return `phi` in \f$[-\pi, \pi)\f$.
- *
- * @param phi \f$\phi\f$
- * @return result
- */
-// [MET-12] formulas/met/metric.py
-template <typename T>
-T phiDifference(T phi) {
-    using std::floor;
-    return phi - floor(phi / boost::math::constants::two_pi<T>() + 0.5) * boost::math::constants::two_pi<T>();
+    auto refreshed_state = stepper.current_state();
+    mapTheta(refreshed_state, last_theta);
+    stepper.initialize(refreshed_state, stepper.current_time(), stepper.current_time_step());
 }
 } // namespace sbody

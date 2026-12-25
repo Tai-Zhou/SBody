@@ -18,6 +18,7 @@
 
 #include "metric/kerr.hpp"
 #include "metric/kerr_newman.hpp"
+#include "metric/kerr_newman_taub_nut.hpp"
 #include "metric/kerr_taub_nut.hpp"
 #include "metric/metric.hpp"
 #include "metric/post_newtonian.hpp"
@@ -32,6 +33,7 @@ enum class MetricType {
     KERR,
     KERR_NEWMAN,
     KERR_TAUB_NUT,
+    KERR_NEWMAN_TAUB_NUT,
 };
 inline MetricType getMetricType(const std::string &name) {
     std::string lower_name;
@@ -49,6 +51,8 @@ inline MetricType getMetricType(const std::string &name) {
         return MetricType::KERR_NEWMAN;
     } else if (lower_name == "kerrtaubnut") {
         return MetricType::KERR_TAUB_NUT;
+    } else if (lower_name == "kerrnewmantaubnut") {
+        return MetricType::KERR_NEWMAN_TAUB_NUT;
     }
     // else if (lower_name == "hayward")
     //     return MetricType::Hayward;
@@ -84,6 +88,8 @@ std::unique_ptr<Metric<T>> createMetric(const MetricType type, const MetricParam
         return std::make_unique<KerrNewman<T>>(params.spin_, params.charge_);
     case MetricType::KERR_TAUB_NUT:
         return std::make_unique<KerrTaubNUT<T>>(params.spin_, params.NUT_);
+    case MetricType::KERR_NEWMAN_TAUB_NUT:
+        return std::make_unique<KerrNewmanTaubNUT<T>>(params.spin_, params.charge_, params.NUT_);
     default:
         throw std::invalid_argument("Invalid metric type");
     }

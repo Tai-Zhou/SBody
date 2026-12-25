@@ -10,6 +10,7 @@ The "S" in the name of SBody stands for "Small", "Some", and "Speed".
     - [Boost](#boost)
   - [Third-party dependencies](#third-party-dependencies)
   - [Optional](#optional)
+- [Building and testing](#building-and-testing)
 - [Changelog](#changelog)
 - [License](#license)
 
@@ -43,6 +44,17 @@ The following dependencies are fetched automatically by CMake using `FetchConten
   - [NumPy](https://numpy.org): SBody output can be saved in [NPY format version 2.0](https://numpy.org/devdocs/reference/generated/numpy.lib.format.html#format-version-2-0).
   - [pybind11](https://pybind11.readthedocs.io): build Python interface.
   - [Sphinx](https://www.sphinx-doc.org): documentation shown in the webpage.
+
+## Building and testing
+
+CMake skips compiling the tests by default. To build SBody with the tests and run them after a successful build:
+
+```sh
+cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build && (cd build && ctest --output-on-failure)
+```
+
+CMake caches `BUILD_TESTING` in the build directory. To resume building without tests, run `cmake -S . -B build -DBUILD_TESTING=OFF` once and continue using `cmake --build build`.
 
 ## Changelog
 Changelog can be found [here](https://github.com/Tai-Zhou/SBody/blob/main/CHANGELOG.md).

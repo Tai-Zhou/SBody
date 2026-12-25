@@ -51,7 +51,7 @@ int serialBenchmark(const atomic_flag &interrupt_requested) {
     InfraContext infra_context;
     for (size_t i = 1; i <= T_STEP_NUMBER && !interrupt_requested.test(memory_order_relaxed); ++i) {
         t1 += t_step;
-        if (int status = star_0.integratorApply(t, t1, h); status > 0) {
+        if (int status = star_0.integratorApply(t, t1, h, 0.); status > 0) {
             infra_context.logger_.error("Benchmark error, main status = {}", status);
             return status;
         }

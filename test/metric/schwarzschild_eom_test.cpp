@@ -1,7 +1,7 @@
 /**
  * @file schwarzschild_eom_test.cpp
  * @author Tai Zhou
- * @brief Structural tests for ORB-15 and ORB-23: the TimeSystem::T Lagrangian and Hamiltonian
+ * @brief Structural tests for ORB-15 and ORB-23: the Schwarzschild Lagrangian and Hamiltonian
  *        equations of motion preserve their defining invariants under numerical integration
  * @version 0.1
  * @date 2026-10-21
@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <numbers>
 #include <stdexcept>
 
 #include <boost/numeric/odeint.hpp>
@@ -74,10 +75,10 @@ State makeState(double radius, double angle, double radial_velocity, double angu
 
 using System = std::function<void(const State &, State &, double)>;
 
-System makeSystem(MotionMode motion, DynamicalSystem dynamics = DynamicalSystem::LAGRANGIAN) {
+System makeSystem(MotionMode motion, DynamicalSystem dynamics = DynamicalSystem::LAGRANGIAN, TimeSystem time = TimeSystem::T) {
     System system;
     const Schwarzschild<double> metric;
-    if (metric.getIntegrationSystem(system, TimeSystem::T, dynamics, motion) != StatusCode::SUCCESS) {
+    if (metric.getIntegrationSystem(system, time, dynamics, motion) != StatusCode::SUCCESS) {
         throw std::runtime_error("Schwarzschild::getIntegrationSystem failed");
     }
     return system;
@@ -234,15 +235,65 @@ BOOST_AUTO_TEST_CASE(TestHamiltonianNullGeodesic) {
     const Schwarzschild<double> metric;
     State photon = makePhoton();
     BOOST_REQUIRE_EQUAL(metric.lagrangianToHamiltonian(photon), StatusCode::SUCCESS);
-    HamiltonianDrift drift(hamiltonianInvariants(metric, photon));
-    BOOST_REQUIRE_SMALL(drift.initial.null_condition, 1e-12);
-    odeint::integrate_const(odeint::runge_kutta4<State>(),
-                            makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN), photon, 0., 0.2,
-                            1e-3, drift);
-    BOOST_REQUIRE_LT(drift.null_condition, MAX_DRIFT);
-    BOOST_REQUIRE_LT(drift.pt, MAX_DRIFT);
-    BOOST_REQUIRE_LT(drift.pphi, MAX_DRIFT);
-    BOOST_REQUIRE_LT(drift.carter, MAX_DRIFT);
+    for (auto time : {TimeSystem::T, TimeSystem::TAU}) {
+        State state = photon;
+        HamiltonianDrift drift(hamiltonianInvariants(metric, state));
+        BOOST_REQUIRE_SMALL(drift.initial.null_condition, 1e-12);
+        odeint::integrate_const(odeint::runge_kutta4<State>(),
+                                makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN, time), state, 0., 0.2, 1e-3,
+                                std::ref(drift));
+        BOOST_REQUIRE_LT(drift.null_condition, MAX_DRIFT);
+        BOOST_REQUIRE_LT(drift.pt, MAX_DRIFT);
+        BOOST_REQUIRE_LT(drift.pphi, MAX_DRIFT);
+        BOOST_REQUIRE_LT(drift.carter, MAX_DRIFT);
+    }
+}
+
+// [ORB-23] Keep L_z / sin(theta) finite even when 1 / sin^2(theta) would overflow.
+BOOST_AUTO_TEST_CASE(TestHamiltonianPolarGeodesics) {
+    const auto system = makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN);
+    const auto affine = makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN, TimeSystem::TAU);
+    constexpr double r = 8., f = 1. - 2. / r, E = 1.125, ptheta = 0.5;
+    for (double theta : {0., -0., std::numbers::pi, 1e-170, -1e-170, 0.8, -0.8}) {
+        State y, derivative, affine_derivative;
+        y.clear();
+        y[1] = r;
+        y[2] = theta;
+        y[4] = 1. - E;
+        y[6] = ptheta;
+        const bool on_axis = poleSign(theta) != 0;
+        const double s = sinTheta(theta), c = cosTheta(theta);
+        for (double J : {0., -0.25}) {
+            if (on_axis && J != 0.) {
+                y[7] = J;
+                BOOST_CHECK_THROW(system(y, derivative, 0.), std::domain_error);
+                BOOST_CHECK_THROW(affine(y, affine_derivative, 0.), std::domain_error);
+                continue;
+            }
+            y[7] = J * s;
+            const double L2 = ptheta * ptheta + J * J;
+            for (double mu2 : {0., 1.}) {
+                const double pr = -std::sqrt(E * E - f * (mu2 + L2 / (r * r))) / f;
+                y[5] = pr;
+                system(y, derivative, 0.);
+                affine(y, affine_derivative, 0.);
+                const double rate = f / E;
+                const double expected[] = {rate,
+                                           f * pr * rate,
+                                           ptheta * rate / (r * r),
+                                           on_axis ? 0. : J * rate / (r * r * s),
+                                           0.,
+                                           (L2 / r - pr * pr - power2(E / f)) * rate / (r * r),
+                                           on_axis ? 0. : J * J * c * rate / (r * r * s),
+                                           0.};
+                for (int i = 0; i < 8; ++i) {
+                    BOOST_CHECK_SMALL(derivative[i] - expected[i], 1e-13 * std::max(1., std::abs(expected[i])));
+                    const double expected_affine = (i == 0 ? 1. : expected[i]) / rate;
+                    BOOST_CHECK_SMALL(affine_derivative[i] - expected_affine, 1e-13 * std::max(1., std::abs(expected_affine)));
+                }
+            }
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(TestHamiltonianMatchesLagrangian) {
@@ -261,6 +312,34 @@ BOOST_AUTO_TEST_CASE(TestHamiltonianMatchesLagrangian) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(TestAffineGeodesics) {
+    const Schwarzschild<double> metric;
+    const auto lag = makeSystem(MotionMode::GEODESIC, DynamicalSystem::LAGRANGIAN, TimeSystem::TAU);
+    const auto ham = makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN, TimeSystem::TAU);
+    const auto coordinate = makeSystem(MotionMode::GEODESIC);
+    for (State initial : {makePhoton(), makeState(6., 1., 0.01, 0.002, 0.003), makeState(8., -0.4, -0.1, 0.02, 0.)}) {
+        State velocity = initial, momentum = initial;
+        BOOST_REQUIRE_EQUAL(metric.lagrangianToHamiltonian(momentum), StatusCode::SUCCESS);
+        velocity[4] = 1. / initial[4];
+        for (int i = 5; i < 8; ++i) {
+            velocity[i] *= velocity[4];
+        }
+        constexpr double duration = 0.125, step = 1. / 1024.;
+        odeint::integrate_const(odeint::runge_kutta4<State>(), lag, velocity, 0., duration, step);
+        odeint::integrate_const(odeint::runge_kutta4<State>(), ham, momentum, 0., duration, step);
+        BOOST_CHECK_SMALL(momentum[0] - velocity[0], 1e-12);
+        // Compare at the same event using coordinate time, with slot 0 now holding lambda.
+        odeint::integrate_adaptive(odeint::runge_kutta4<State>(), coordinate, initial, 0., velocity[0], step);
+        BOOST_CHECK_SMALL(initial[0] - duration, 1e-12);
+        BOOST_REQUIRE_EQUAL(metric.hamiltonianToLagrangian(momentum), StatusCode::SUCCESS);
+        for (int i = 1; i < 8; ++i) {
+            const double expected = i < 4 ? velocity[i] : (i == 4 ? 1. : velocity[i]) / velocity[4];
+            BOOST_CHECK_SMALL(momentum[i] - expected, 1e-12);
+            BOOST_CHECK_SMALL(initial[i] - expected, 1e-12);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(TestDomainGuards) {
     System system = makeSystem(MotionMode::CONICAL);
     State state = makeState(6., 1., 0.01, 0., 0.003);
@@ -268,12 +347,34 @@ BOOST_AUTO_TEST_CASE(TestDomainGuards) {
     state[1] = 2.;
     BOOST_CHECK_THROW(system(state, derivative, 0.), std::domain_error);
 
-    system = makeSystem(MotionMode::GEODESIC);
-    state = makeState(6., 0., 0.01, 0., 0.01);
-    BOOST_CHECK_THROW(system(state, derivative, 0.), std::domain_error);
+    for (auto time : {TimeSystem::T, TimeSystem::TAU}) {
+        system = makeSystem(MotionMode::GEODESIC, DynamicalSystem::LAGRANGIAN, time);
+        for (double theta : {0., -0., std::numbers::pi}) {
+            state = makeState(6., theta, 0.01, 0.02, 0.);
+            if (time == TimeSystem::TAU) {
+                state[4] = 1. / state[4];
+                state[5] *= state[4];
+                state[6] *= state[4];
+            }
+            system(state, derivative, 0.);
+            BOOST_CHECK_EQUAL(derivative[7], 0.);
+            state[7] = 0.01;
+            BOOST_CHECK_THROW(system(state, derivative, 0.), std::domain_error);
+        }
+    }
 
-    System unused;
-    BOOST_CHECK_THROW(Schwarzschild<double>().getIntegrationSystem(
-                          unused, TimeSystem::T, DynamicalSystem::LAGRANGIAN, MotionMode::MOTION_MODE_NUM),
-                      std::logic_error);
+    const Schwarzschild<double> metric;
+    for (auto motion : {MotionMode::CIRCULAR, MotionMode::CONICAL, MotionMode::CYLINDRICAL, MotionMode::CONICAL_FIXED_ENERGY,
+                        MotionMode::CYLINDRICAL_FIXED_ENERGY}) {
+        if (motion != MotionMode::CIRCULAR) {
+            BOOST_CHECK_EQUAL(metric.getIntegrationSystem(system, TimeSystem::TAU, DynamicalSystem::LAGRANGIAN, motion),
+                              StatusCode::NOT_IMPLEMENTED);
+            BOOST_CHECK(!system);
+        }
+        for (auto time : {TimeSystem::T, TimeSystem::TAU}) {
+            BOOST_CHECK_EQUAL(metric.getIntegrationSystem(system, time, DynamicalSystem::HAMILTONIAN, motion),
+                              StatusCode::NOT_IMPLEMENTED);
+            BOOST_CHECK(!system);
+        }
+    }
 }

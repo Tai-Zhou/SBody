@@ -11,6 +11,8 @@
 
 #define BOOST_TEST_MODULE special_functions_test
 
+#include <cmath>
+
 #include <boost/math/special_functions/ellint_1.hpp>
 #include <boost/math/special_functions/ellint_2.hpp>
 #include <boost/math/special_functions/ellint_3.hpp>
@@ -77,6 +79,12 @@ BOOST_AUTO_TEST_CASE(TestEllipticIntegral2Complex) {
 }
 
 BOOST_AUTO_TEST_CASE(TestEllipticIntegral4Complex) {
+    // Coalescing conjugate pairs on a polar Kerr ray give the elementary integral of 1/(1+a^2 u^2).
+    constexpr double A = 0.9;
+    for (double g : {0., 1.e-10}) {
+        const double integral = ellipticIntegral4Complex(0, 0.01, 0.125, 1., 0., 1., -g, A * A, 1., g, A * A);
+        BOOST_CHECK_SMALL(integral - (std::atan(0.125 * A) - std::atan(0.01 * A)) / A, 1e-14);
+    }
     // xi1^2 = (1+u)(2+u), xi2^2 = (3+u)(4+u): the same integral as TestEllipticIntegral.
     BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(0, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l),
                                0.017600181810740477l, 1e-12);

@@ -6,8 +6,11 @@ set(TEST_SOURCES
     metric/inertial_frame_test.cpp
     metric/kerr_eom_test.cpp
     metric/kerr_metric_test.cpp
+    metric/kerr_newman_taub_nut_test.cpp
     metric/post_newtonian_test.cpp
     metric/schwarzschild_eom_test.cpp
+    object/particle_test.cpp
+    view/hotspot_arrival_test.cpp
     view/view_test.cpp
 )
 

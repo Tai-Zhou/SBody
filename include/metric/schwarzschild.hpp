@@ -12,6 +12,8 @@
 #pragma once
 
 #include <array>
+#include <cmath>
+#include <stdexcept>
 #include <utility>
 
 #include <boost/math/policies/policy.hpp>
@@ -21,6 +23,7 @@
 #include <boost/math/special_functions/jacobi_elliptic.hpp>
 // #include <boost/math/special_functions/next.hpp>
 #include <boost/math/tools/roots.hpp>
+#include <boost/math/tools/toms748_solve.hpp>
 #include <boost/numeric/ublas/vector.hpp>
 
 #include "infra/infra_context.hpp"
@@ -37,20 +40,6 @@ class Schwarzschild : public Metric<T> {
   public:
     Schwarzschild() = default;
     std::string name() const override { return "Schwarzschild"; }
-    // [MET-08] formulas/met/metric.py
-    int angularMomentumCarterConstantToAlphaBeta(T l, T q2, T cos_theta, T sin_theta, T &alpha, T &abs_beta) const override {
-        using std::sqrt;
-        if (sin_theta == 0.) {
-            return StatusCode::FAILURE;
-        }
-        alpha = -l / sin_theta;
-        const T beta2 = q2 - power2(cos_theta * alpha);
-        if (beta2 < 0.) {
-            return StatusCode::DOMAIN_ERROR;
-        }
-        abs_beta = sqrt(beta2);
-        return StatusCode::SUCCESS;
-    }
     // [MET-03] formulas/met/metric.py
     int metricTensor(const boost::numeric::ublas::bounded_vector<T, 8> &position,
                      boost::numeric::ublas::bounded_matrix<T, 4, 4> &metric) const override {
@@ -62,30 +51,16 @@ class Schwarzschild : public Metric<T> {
         return position[1] == 2. ? StatusCode::DIVISION_BY_ZERO : StatusCode::SUCCESS;
     }
     // [MET-04] formulas/met/metric.py
-    T dotProduct3D(const boost::numeric::ublas::bounded_vector<T, 8> &position, T x1, T x2, T x3, T y1, T y2,
-                   T y3) const override {
-        return position[1] * x1 * y1 / (position[1] - 2.) + position[1] * position[1] * x2 * y2 +
-               power2(position[1] * sinTheta(position[2])) * x3 * y3;
-    }
     T dotProduct4D(const boost::numeric::ublas::bounded_vector<T, 8> &position, T x0, T x1, T x2, T x3, T y0, T y1, T y2,
                    T y3) const override {
         return -(1. - 2. / position[1]) * x0 * y0 + position[1] * x1 * y1 / (position[1] - 2.) +
                position[1] * position[1] * x2 * y2 + power2(position[1] * sinTheta(position[2])) * x3 * y3;
     }
-    // [MET-04] formulas/met/metric.py
-    T distanceSquare(const boost::numeric::ublas::bounded_vector<T, 8> &x, const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                     bool include_time) const override {
-        if (include_time) {
-            return -(1. - 2. / x[1]) * power2(x[0] - y[0]) + x[1] * power2(x[1] - y[1]) / (x[1] - 2.) +
-                   power2(x[1] * (x[2] - y[2])) + power2(x[1] * sinTheta(x[2]) * phiDifference(x[3] - y[3]));
-        }
-        return x[1] * power2(x[1] - y[1]) / (x[1] - 2.) + power2(x[1] * (x[2] - y[2])) +
-               power2(x[1] * sinTheta(x[2]) * phiDifference(x[3] - y[3]));
-    }
     // [MET-06] formulas/met/metric.py
     int lagrangianToHamiltonian(boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
         using std::sin;
         const T dt_dtau = 1. / y[4], r2 = power2(y[1]);
+        y[2] = mapTheta(y[2]);
         y[4] = (y[4] - 1. + 2. / y[1]) * dt_dtau; // 1 + p_t
         y[5] *= y[1] / (y[1] - 2.) * dt_dtau;
         y[6] *= r2 * dt_dtau;
@@ -95,7 +70,7 @@ class Schwarzschild : public Metric<T> {
     // [MET-06] formulas/met/metric.py
     int hamiltonianToLagrangian(boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
         const bool non_zero_p_phi = (y[7] != 0.);
-        if (isPole(y[2]) && non_zero_p_phi) {
+        if (poleSign(y[2]) != 0 && non_zero_p_phi) {
             return StatusCode::DOMAIN_ERROR;
         }
         const T r_1 = 1. / y[1], g11_1 = 1. - 2. * r_1;
@@ -107,12 +82,15 @@ class Schwarzschild : public Metric<T> {
         }
         return StatusCode::SUCCESS;
     }
-    int fastTrace(const T r_observer, [[maybe_unused]] const T theta_observer, const T sin_theta_observer,
-                  const T cos_theta_observer, const T r_object, const T theta_object, const T phi_object,
+    int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
+                  const T r_object, const T theta_object, const T phi_object,
                   const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
-                  boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, [[maybe_unused]] T absolute_accuracy,
-                  [[maybe_unused]] T relative_accuracy, const InfraContext &infra_context) const override {
-        using std::atan2, std::cos, std::copysign, std::hypot, std::isfinite, std::log, std::sin, std::sqrt;
+                  boost::numeric::ublas::bounded_vector<T, 8> &photon_object,
+                  boost::numeric::ublas::bounded_vector<T, 8> &photon_observer, T &photon_emission_time,
+                  [[maybe_unused]] T absolute_accuracy, [[maybe_unused]] T relative_accuracy,
+                  const InfraContext &infra_context) const override {
+        using std::abs, std::atan2, std::cos, std::copysign, std::hypot, std::isfinite, std::log, std::sin, std::sqrt,
+            std::tanh;
         // [RYT-04] formulas/ryt/ray.py
         const T sin_theta_object = sinTheta(theta_object), cos_theta_object = cosTheta(theta_object),
                 sin_phi_object = sin(phi_object), cos_phi_object = cos(phi_object);
@@ -126,107 +104,138 @@ class Schwarzschild : public Metric<T> {
         const T delta_phi = antipodal ? boost::math::constants::pi<T>() : atan2(sin_observer_object, cos_observer_object);
         const T u0 = 1. / r_observer, u1 = 1. / r_object, u12 = u1 * u1;
         const T g11_1 = 1. - 2. * u1;
-        photon[1] = r_object;
-        photon[2] = theta_object;
-        photon[3] = phi_object;
+        photon_object[1] = r_object;
+        photon_object[2] = theta_object;
+        photon_object[3] = phi_object;
         const T f_observer = 1. - 2. * u0;
-        photon[4] = g11_1 / f_observer; // dlambda/dt = 1 at the observer.
+        photon_object[4] = g11_1 / f_observer; // dlambda/dt = 1 at the observer.
+        photon_observer.clear();
+        photon_observer[1] = r_observer;
+        photon_observer[2] = mapTheta(theta_observer);
+        photon_observer[4] = 2. * u0; // 1 + p_t
         if (delta_phi == 0.) {
             alpha = 0.;
             beta = 0.;
-            photon[0] = (r_object - r_observer) / f_observer;
-            photon[5] = g11_1;
-            photon[6] = 0.;
-            photon[7] = 0.;
-            photon_time = r_object + 2. * log((r_object - 2.) / (r_observer - 2.));
+            photon_object[0] = (r_object - r_observer) / f_observer;
+            photon_object[5] = g11_1;
+            photon_object[6] = 0.;
+            photon_object[7] = 0.;
+            photon_emission_time = r_object + 2. * log((r_object - 2.) / (r_observer - 2.));
+            photon_observer[5] = 1.;
             return StatusCode::SUCCESS;
         }
-        T impact_parameter_lower_limit = T{0.}, impact_parameter_upper_limit = r_object / sqrt(g11_1), turning_phi;
-        if (T x02[2];
-            u1 * 3. < 1. && polySolveQuadratic(T{2.}, -g11_1, -g11_1 * u1, x02) == 2) { // remove (x-u1) as cubic_roots[1] = u1
+        const bool has_turning_point = u1 * 3. < 1.;
+        T lower_bound = T{0.}, upper_bound = r_object / sqrt(g11_1), turning_phi, x02[2];
+        if (has_turning_point) {
+            polySolveQuadratic(T{2.}, -g11_1, -g11_1 * u1, x02); // remove (x-u1) as cubic_roots[1] = u1
             turning_phi = boost::math::constants::half_root_two<T>() *
                           ellipticIntegral(0, u0, u1, T{0.}, T{0.}, u1, T{-1.}, -x02[0], T{1.}, x02[1], T{-1.});
         } else { // there is no turning point on the trajectory
-            impact_parameter_upper_limit = T{M_SQRT27} - boost::math::tools::root_epsilon<T>();
+            upper_bound = T{M_SQRT27};
             turning_phi = boost::math::constants::pi<T>(); // make delta_phi <= turning_phi
         }
         const bool turned = delta_phi > turning_phi;
+        T lower_value = -delta_phi, upper_value = turning_phi - delta_phi;
+        // At the critical impact the angle diverges and the tanh residual tends to +1.
         if (turned) {
-            impact_parameter_lower_limit = T{M_SQRT27} + boost::math::tools::root_epsilon<T>();
+            lower_bound = T{M_SQRT27};
+            lower_value = T{1.};
+            upper_value = tanh(upper_value);
+        } else if (!has_turning_point) {
+            lower_value = tanh(lower_value);
+            upper_value = T{1.};
         }
         std::pair<T, T> impact_root;
         std::array<T, 3> r_cubic_roots, u_cubic_roots;
-        try {
+        if (has_turning_point && abs(turning_phi - delta_phi) <= boost::math::tools::root_epsilon<T>()) {
+            impact_root = {upper_bound, upper_bound};
+        } else {
             boost::uintmax_t max_iteration = 64;
-            impact_root = boost::math::tools::toms748_solve(
-                [turned, u0, u1, delta_phi, &r_cubic_roots, &u_cubic_roots](T l) -> T {
-                    if (l == 0.) {
-                        return -delta_phi;
-                    }
-                    const T l2 = l * l;
-                    const int root_num = polySolveCubic(T{0.}, -l2, T{2.} * l2, r_cubic_roots.begin());
-                    u_cubic_roots[0] = T{1.} / r_cubic_roots[0];
-                    if (root_num == 3) { // r^3 - l^2 * r + 2 * l^2 = 0
-                        u_cubic_roots[1] = T{1.} / r_cubic_roots[2];
-                        u_cubic_roots[2] = T{1.} / r_cubic_roots[1];
-                        if (u_cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
-                            return boost::math::constants::half_root_two<T>() *
-                                       ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0], T{1.},
-                                                        u_cubic_roots[2], T{-1.}) -
-                                   delta_phi;
-                        } else if (turned) { // u1 -> turning point -> u1 -> u0
-                            return boost::math::constants::root_two<T>() *
-                                       ellipticIntegral(0., u1, u_cubic_roots[1], T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
-                                                        -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
-                                   boost::math::constants::half_root_two<T>() *
-                                       ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
-                                                        T{1.}, u_cubic_roots[2], T{-1.}) -
-                                   delta_phi;
-                        } else { // u1 -> u0
-                            return boost::math::constants::half_root_two<T>() *
-                                       ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
-                                                        T{1.}, u_cubic_roots[2], T{-1.}) -
-                                   delta_phi;
+            try {
+                impact_root = boost::math::tools::toms748_solve(
+                    [&](T l) -> T {
+                        if (l == lower_bound) {
+                            return lower_value;
                         }
-                    }
-                    // impact_parameter < sqrt(27)
-                    return boost::math::constants::half_root_two<T>() *
-                               ellipticIntegral2Complex(0, u0, u1, T{0.}, T{1.}, -0.5 * r_cubic_roots[0] / l2,
-                                                        u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.}) -
-                           delta_phi;
-                },
-                impact_parameter_lower_limit, impact_parameter_upper_limit, boost::math::tools::eps_tolerance<T>(),
-                max_iteration);
-        } catch (const std::exception &e) {
-            infra_context.logger_.warning("Failed to find impact root: {}, delta_phi {} turning_phi", e.what(),
-                                          delta_phi < turning_phi ? "<" : ">");
-            return StatusCode::FAILURE;
+                        if (l == upper_bound) {
+                            return upper_value;
+                        }
+                        const T l2 = l * l;
+                        const int root_num = polySolveCubic(T{0.}, -l2, T{2.} * l2, r_cubic_roots.begin());
+                        u_cubic_roots[0] = T{1.} / r_cubic_roots[0];
+                        T phi;
+                        if (root_num == 3) { // r^3 - l^2 * r + 2 * l^2 = 0
+                            u_cubic_roots[1] = T{1.} / r_cubic_roots[2];
+                            u_cubic_roots[2] = T{1.} / r_cubic_roots[1];
+                            if (u_cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
+                                phi = boost::math::constants::half_root_two<T>() *
+                                      ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0], T{1.},
+                                                       u_cubic_roots[2], T{-1.});
+                            } else if (turned) { // u1 -> turning point -> u1 -> u0
+                                phi = boost::math::constants::root_two<T>() *
+                                          ellipticIntegral(0., u1, u_cubic_roots[1], T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
+                                                           -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
+                                      boost::math::constants::half_root_two<T>() *
+                                          ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
+                                                           T{1.}, u_cubic_roots[2], T{-1.});
+                            } else { // u1 -> u0
+                                phi = boost::math::constants::half_root_two<T>() *
+                                      ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
+                                                       T{1.}, u_cubic_roots[2], T{-1.});
+                            }
+                        } else { // impact_parameter < sqrt(27)
+                            phi = boost::math::constants::half_root_two<T>() *
+                                  ellipticIntegral2Complex(0, u0, u1, T{0.}, T{1.}, -0.5 * r_cubic_roots[0] / l2,
+                                                           u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.});
+                        }
+                        return turned || !has_turning_point ? tanh(phi - delta_phi) : phi - delta_phi;
+                    },
+                    lower_bound, upper_bound, lower_value, upper_value, boost::math::tools::eps_tolerance<T>(), max_iteration);
+            } catch (const std::exception &e) {
+                infra_context.logger_.warning("Failed to find impact root: {}, delta_phi {} turning_phi", e.what(),
+                                              delta_phi < turning_phi ? "<" : ">");
+                return StatusCode::FAILURE;
+            }
+            if (!boost::math::tools::eps_tolerance<T>()(impact_root.first, impact_root.second)) {
+                return StatusCode::MAX_ITERATIONS_EXCEEDED;
+            }
         }
         T impact_root_value = 0.5 * (impact_root.first + impact_root.second),
           impact_root_value2 = impact_root_value * impact_root_value;
-        const int root_num = polySolveCubic(T{0.}, -impact_root_value2, T{2.} * impact_root_value2, r_cubic_roots.begin());
-        u_cubic_roots[0] = T{1.} / r_cubic_roots[0];
+        const bool near_turning_point = has_turning_point && impact_root_value == upper_bound;
+        int root_num = 3;
+        if (near_turning_point) {
+            u_cubic_roots = {x02[0], u1, x02[1]};
+        } else {
+            root_num = polySolveCubic(T{0.}, -impact_root_value2, T{2.} * impact_root_value2, r_cubic_roots.begin());
+            u_cubic_roots[0] = T{1.} / r_cubic_roots[0];
+            if (root_num == 3) {
+                u_cubic_roots[1] = T{1.} / r_cubic_roots[2];
+                u_cubic_roots[2] = T{1.} / r_cubic_roots[1];
+            }
+        }
         if (root_num == 3) {
-            u_cubic_roots[1] = T{1.} / r_cubic_roots[2];
-            u_cubic_roots[2] = T{1.} / r_cubic_roots[1];
             if (u_cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
                 const T ellip_int_4 =
                     ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.});
-                photon[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
-                photon_time = r_observer - boost::math::constants::half_root_two<T>() *
-                                               (ellip_int_4 +
-                                                2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0],
-                                                                      T{1.}, u_cubic_roots[2], T{-1.}) +
-                                                4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, u1, T{-1.}, -u_cubic_roots[0],
-                                                                      T{1.}, u_cubic_roots[2], T{-1.})) /
-                                               impact_root_value;
-            } else if (turned) { // u1 -> turning point -> u1 -> u0
+                photon_object[0] =
+                    -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
+                photon_emission_time =
+                    r_observer - boost::math::constants::half_root_two<T>() *
+                                     (ellip_int_4 +
+                                      2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0], T{1.},
+                                                            u_cubic_roots[2], T{-1.}) +
+                                      4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, u1, T{-1.}, -u_cubic_roots[0], T{1.},
+                                                            u_cubic_roots[2], T{-1.})) /
+                                     impact_root_value;
+            } else if (turned && !near_turning_point) { // u1 -> turning point -> u1 -> u0
                 const T ellip_int_4 = 2. * ellipticIntegral(-4, u1, u_cubic_roots[1], T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
                                                             -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
                                       ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
                                                        T{1.}, u_cubic_roots[2], T{-1.});
-                photon[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
-                photon_time =
+                photon_object[0] =
+                    -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
+                photon_emission_time =
                     r_observer - boost::math::constants::half_root_two<T>() *
                                      (ellip_int_4 +
                                       4. * ellipticIntegral(-2, u1, u_cubic_roots[1], T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
@@ -241,21 +250,23 @@ class Schwarzschild : public Metric<T> {
             } else { // u1 -> u0
                 const T ellip_int_4 = ellipticIntegral(-4, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
                                                        T{1.}, u_cubic_roots[2], T{-1.});
-                photon[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
-                photon_time = r_observer - boost::math::constants::half_root_two<T>() *
-                                               (ellip_int_4 +
-                                                2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
-                                                                      -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
-                                                4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, u_cubic_roots[1], T{-1.},
-                                                                      -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.})) /
-                                               impact_root_value;
+                photon_object[0] =
+                    -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
+                photon_emission_time =
+                    r_observer - boost::math::constants::half_root_two<T>() *
+                                     (ellip_int_4 +
+                                      2. * ellipticIntegral(-2, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
+                                                            -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}) +
+                                      4. * ellipticIntegral(-2, u0, u1, T{1.}, T{-2.}, u_cubic_roots[1], T{-1.},
+                                                            -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.})) /
+                                     impact_root_value;
             }
         } else { // impact_parameter < sqrt(27)
             const T ellip_int_4 =
                 ellipticIntegral2Complex(-4, u0, u1, T{0.}, T{1.}, T{-0.5} / (impact_root_value2 * u_cubic_roots[0]),
                                          u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.});
-            photon[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
-            photon_time =
+            photon_object[0] = -boost::math::constants::half_root_two<T>() * ellip_int_4 / (impact_root_value * (1. - 2. * u0));
+            photon_emission_time =
                 r_observer -
                 boost::math::constants::half_root_two<T>() *
                     (ellip_int_4 +
@@ -265,13 +276,19 @@ class Schwarzschild : public Metric<T> {
                                                    u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.})) /
                     impact_root_value;
         }
-        if (turned) {
-            photon[5] = -g11_1 * squareRoot(1. - g11_1 * u12 * impact_root_value2);
+        if (near_turning_point) {
+            // Retain the signed first-order displacement when the impact rounds to the tangent value.
+            const T offset = delta_phi - turning_phi;
+            photon_object[5] = -sqrt(g11_1) * (1. - 3. * u1) * offset;
+            photon_object[0] -= r_object * sqrt(g11_1) * offset / f_observer;
+            photon_emission_time -= impact_root_value * offset;
+        } else if (turned) {
+            photon_object[5] = -g11_1 * squareRoot(1. - g11_1 * u12 * impact_root_value2);
         } else {
-            photon[5] = g11_1 * squareRoot(1. - g11_1 * u12 * impact_root_value2);
+            photon_object[5] = g11_1 * squareRoot(1. - g11_1 * u12 * impact_root_value2);
         }
         if (antipodal) {
-            const bool object_on_axis = isPole(theta_object);
+            const bool object_on_axis = poleSign(theta_object) != 0;
             const T polar_velocity = object[6];
             const T azimuthal_velocity = object_on_axis ? T{0.} : sin_theta_object * object[7];
             const T transverse_speed = hypot(polar_velocity, azimuthal_velocity);
@@ -290,31 +307,44 @@ class Schwarzschild : public Metric<T> {
             beta = impact_root_value * (sin_theta_observer * z - cos_theta_observer * x);
 
             const T photon_angular_speed = g11_1 * u12 * impact_root_value;
-            photon[6] = photon_angular_speed * polar_direction;
-            photon[7] = object_on_axis ? T{0.} : photon_angular_speed * azimuthal_direction / sin_theta_object;
-        } else if (isPole(theta_object)) {
+            photon_object[6] = photon_angular_speed * polar_direction;
+            photon_object[7] = object_on_axis ? T{0.} : photon_angular_speed * azimuthal_direction / sin_theta_object;
+        } else if (poleSign(theta_object) != 0) {
             alpha = 0.;
             beta = copysign(impact_root_value, cos_theta_object);
-            photon[3] = 0.;
-            photon[6] = g11_1 * u12 * beta;
-            photon[7] = 0.;
+            photon_object[3] = 0.;
+            photon_object[6] = g11_1 * u12 * beta;
+            photon_object[7] = 0.;
         } else {
             alpha = impact_root_value / sin_observer_object * sin_theta_object * sin_phi_object;
             beta = impact_root_value / sin_observer_object *
                    (cos_theta_object * sin_theta_observer - sin_theta_object * cos_phi_object * cos_theta_observer);
             if (alpha == 0.) {
-                photon[6] = copysign(g11_1 * u12 * impact_root_value,
-                                     beta * cos_phi_object - alpha * cos_theta_observer * sin_phi_object);
-                photon[7] = 0.;
+                photon_object[6] = copysign(g11_1 * u12 * impact_root_value,
+                                            beta * cos_phi_object - alpha * cos_theta_observer * sin_phi_object);
+                photon_object[7] = 0.;
             } else {
                 const T azimuthal_impact = alpha * sin_theta_observer / sin_theta_object;
-                photon[6] = copysign(g11_1 * u12 * squareRoot(impact_root_value2 - power2(azimuthal_impact)),
-                                     beta * cos_phi_object - alpha * cos_theta_observer * sin_phi_object);
-                photon[7] = -g11_1 * u12 * azimuthal_impact / sin_theta_object;
+                photon_object[6] = copysign(g11_1 * u12 * squareRoot(impact_root_value2 - power2(azimuthal_impact)),
+                                            beta * cos_phi_object - alpha * cos_theta_observer * sin_phi_object);
+                photon_object[7] = -g11_1 * u12 * azimuthal_impact / sin_theta_object;
             }
         }
-        if (!isfinite(photon[7])) {
+        if (!isfinite(photon_object[7])) {
             return StatusCode::NUMERIC_ERROR;
+        }
+        // The image coordinates here are signed impact components, not coordinate slopes.
+        const T radial = 1. - f_observer * u0 * u0 * impact_root_value2;
+        if (!(radial >= 0.)) {
+            return StatusCode::DOMAIN_ERROR;
+        }
+        photon_observer[5] = sqrt(radial);
+        if (const int pole = poleSign(theta_observer); pole != 0) {
+            photon_observer[3] = wrapToPi(atan2(alpha, -pole * beta));
+            photon_observer[6] = -pole * f_observer * impact_root_value;
+        } else {
+            photon_observer[6] = f_observer * beta;
+            photon_observer[7] = -f_observer * alpha * sin_theta_observer;
         }
         return StatusCode::SUCCESS;
     }
@@ -362,6 +392,11 @@ class Schwarzschild : public Metric<T> {
             // time == TimeSystem::TAU
             return power4(y[1]) * (power2(y[6]) + power2(y[7] * cosTheta(y[2]) * sinTheta(y[2])));
         } // dynamics == DynamicalSystem::HAMILTONIAN
+        if (y[7] == 0.) {
+            return power2(y[6]);
+        } else if (poleSign(y[2]) != 0) {
+            throw std::domain_error("Non-zero angular momentum with sin(theta) == 0.");
+        }
         return power2(y[6]) + power2(y[7] / tan(y[2]));
     }
     // [ORB-07] formulas/orb/orbit.py
@@ -400,207 +435,195 @@ class Schwarzschild : public Metric<T> {
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
         using std::sin;
-        if (time == TimeSystem::T) {
-            if (dynamics == DynamicalSystem::LAGRANGIAN) {
-                if (motion == MotionMode::GEODESIC) {
-                    system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+        system = nullptr;
+        if (dynamics == DynamicalSystem::LAGRANGIAN) {
+            if (motion == MotionMode::GEODESIC) {
+                system = [time](const boost::numeric::ublas::bounded_vector<T, 8> &y,
                                 boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = y[5]; // dr/dt
-                        dydt[2] = y[6]; // d\theta/dt
-                        dydt[3] = y[7]; // d\phi/dt
-                        const T r = y[1], sin_theta = sinTheta(y[2]), cos_theta = cosTheta(y[2]);
-                        const T rm2 = r - 2., rm3 = r - 3.;
-                        const T rm2r_1 = 1. / (rm2 * r);
-                        // d^2\tau/dt^2=-(d\tau/dt)^3*(d^2t/d\tau^2)
-                        dydt[4] = 2. * y[5] * rm2r_1 * y[4];
-                        // d^2r/dt^2=(d^2r/d\tau^2)*(d\tau/dt)^2+(dr/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                        dydt[5] =
-                            -rm2 / power3(r) + 3. * rm2r_1 * power2(y[5]) + rm2 * (power2(y[6]) + power2(sin_theta * y[7]));
-                        // d^2\theta/dt^2=(d^2\theta/d\tau^2)*(d\tau/dt)^2+(d\theta/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                        dydt[6] = -2. * rm3 * rm2r_1 * y[5] * y[6] + sin_theta * cos_theta * power2(y[7]);
-                        // d^2\phi/dt^2=(d^2\phi/d\tau^2)*(d\tau/dt)^2+(d\phi/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                        if (y[7] == 0.) {
-                            dydt[7] = 0.;
-                        } else if (isPole(y[2])) {
+                    T sin_theta = 0., cos_theta = 0., cot_theta = 0.;
+                    if (y[7] != 0.) {
+                        if (poleSign(y[2]) != 0) {
                             throw std::domain_error("Non-zero angular velocity with sin(theta) == 0.");
-                        } else {
-                            dydt[7] = -2. * (rm3 * rm2r_1 * y[5] + cos_theta / sin_theta * y[6]) * y[7];
                         }
-                    };
-                    return StatusCode::SUCCESS;
-                } else if (motion == MotionMode::CIRCULAR) {
-                    system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = 0.;   // dr/dt
-                        dydt[2] = 0.;   // d\theta/dt
-                        dydt[3] = y[7]; // d\phi/dt
-                        dydt[4] = 0.;
-                        dydt[5] = 0.;
-                        dydt[6] = 0.;
-                        dydt[7] = 0.;
-                    };
-                    return StatusCode::SUCCESS;
-                } else if (motion == MotionMode::CONICAL) {
-                    system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
-                        const T r = y[1];
-                        if (r <= 2.) {
-                            throw std::domain_error("Schwarzschild orbital radius r <= 2");
-                        }
-                        const T sin2_theta = power2(sin(y[2]));
-                        const T g00 = -1. + 2. / r, g11 = -1. / g00, g33 = r * r * sin2_theta;
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = y[5]; // dr/dt
-                        dydt[2] = 0.;   // d\theta/dt = 0.
-                        dydt[3] = y[7]; // d\phi/dt
-                        // d^2\tau/dt^2 = d^2\tau/dtdr * dr/dt
-                        dydt[4] = sin2_theta * y[5] * (r * (-g00 - g11 * y[5] * y[5] - y[4] * y[4]) + 1. + power2(g11 * y[5])) /
-                                  (y[4] * (g33 + power2(g33 * y[7] / y[4])));
-                        // d^2r/dt^2 = 0.
-                        dydt[5] = 0.;
-                        // d^2\theta/dt^2 = 0.
-                        dydt[6] = 0.;
-                        // d^2\phi/dt^2 = d(d\phi/dt)/dr * dr/dt
-                        dydt[7] = y[7] * (-2. / r * y[5] + dydt[4] / y[4]);
-                    };
-                    return StatusCode::SUCCESS;
-                } else if (motion == MotionMode::CYLINDRICAL) {
-                    system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
-                        const T r = y[1];
-                        if (r <= 2.) {
-                            throw std::domain_error("Schwarzschild orbital radius r <= 2");
-                        }
-                        const T r_1 = 1. / r;
-                        const T g11 = 1. / (1. - 2. * r_1);
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = y[5]; // dr/dt
-                        dydt[2] = y[6]; // d\theta/dt.
-                        dydt[3] = y[7]; // d\phi/dt
-                        // d^2r/dt^2 = r * (d\theta/dt)^2
-                        dydt[5] = r * y[6] * y[6];
-                        // d^2\theta/dt^2 =
-                        dydt[6] = -2. * r_1 * y[5] * y[6];
-                        // d^2\phi/dt^2 = 0.
-                        dydt[7] = 0.;
-                        // d^2\tau/dt^2 = d^2\tau/dtdr * dr/dt
-                        dydt[4] = (r_1 * (1. + power2(g11 * y[5])) - 2. * g11 * dydt[5]) * r_1 * y[5] / y[4];
-                    };
-                    return StatusCode::SUCCESS;
-                } else if (motion == MotionMode::CONICAL_FIXED_ENERGY) {
-                    system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
-                        const T r = y[1];
-                        if (r <= 2.) {
-                            throw std::domain_error("Schwarzschild orbital radius r <= 2");
-                        }
-                        const T r_1 = 1. / r, r_2 = power2(r_1);
-                        const T g00 = -1. + 2. * r_1, g11 = -1. / g00;
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = y[5]; // dr/dt
-                        dydt[2] = 0.;   // d\theta/dt = 0.
-                        dydt[3] = y[7]; // d\phi/dt
-                        // dE/dt = 0 ==> d^2\tau/dt^2
-                        dydt[4] = 2. * y[4] * y[5] * g11 * r_2;
-                        // d^2\theta/dt^2 = 0.
-                        dydt[6] = 0.;
-                        // d^2\phi/dt^2 = d(d\phi/dt)/dr * dr/dt
-                        dydt[7] = 2. * y[5] * y[7] * r_1 * (g11 * r_1 - 1.);
-                        // Norm = -1 ==> d^2r/dt^2
-                        dydt[5] = -g00 * (r_2 * (power2(g11 * y[5]) - 2. * power2(y[4]) * g11 + 1) -
-                                          power2(y[7] * sinTheta(y[2])) * (2. * g11 - r));
-                    };
-                    return StatusCode::SUCCESS;
-                } else if (motion == MotionMode::CYLINDRICAL_FIXED_ENERGY) {
-                    system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
-                        const T r = y[1];
-                        if (r <= 2.) {
-                            throw std::domain_error("Schwarzschild orbital radius r <= 2");
-                        }
-                        const T r_1 = 1. / r, r_2 = power2(r_1);
-                        const T r2 = power2(r);
-                        const T sin_theta = sinTheta(y[2]), cos_theta = cosTheta(y[2]);
-                        const T sin2_theta = power2(sin_theta), cos2_theta = power2(cos_theta);
-                        const T g00 = -1. + 2. * r_1, g11 = -1. / g00, g33 = r2 * sin2_theta;
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = y[5]; // dr/dt
-                        dydt[2] = y[6]; // d\theta/dt.
-                        dydt[3] = y[7]; // d\phi/dt
-                        // dE/dt = 0 ==> d^2\tau/dt^2
-                        dydt[4] = -2. * y[4] * y[5] / (g00 * r2);
-                        // dL/dt = 0 ==> d^2\phi/dt^2
-                        dydt[7] = dydt[4] * y[7] / y[4];
-                        // d^2\theta/dt^2 =
-                        dydt[6] =
-                            (-y[4] * dydt[4] + y[5] * r_2 * (1. + power2(g11 * y[5])) -
-                             r * y[5] * power2(y[6]) * (1. + g11 * (1. + cos2_theta) / sin2_theta) - g33 * y[7] * dydt[7]) /
-                            (-r * y[5] * sin_theta / cos_theta - g11 * y[5] * r * cos_theta / sin_theta);
-                        // d^2r/dt^2 = r * (d\theta/dt)^2
-                        dydt[5] = r * ((1. + cos2_theta) * power2(y[6]) - sin_theta * cos_theta * dydt[6]) / sin2_theta;
-                    };
-                    return StatusCode::SUCCESS;
-                }
-            } else if (dynamics == DynamicalSystem::HAMILTONIAN && motion == MotionMode::GEODESIC) {
-                // [ORB-23] formulas/met/schwarzschild.py
-                system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                            boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
-                    const T r_1 = 1. / y[1], r_2 = power2(r_1), g11_1 = 1. - 2. * r_1;
-                    const T E = 1. - y[4];
-                    dydt[0] = g11_1 / E;              // d\tau/dt
-                    dydt[1] = g11_1 * y[5] * dydt[0]; // dr/dt
-                    dydt[2] = y[6] * r_2 * dydt[0];   // d\theta/dt
-                    dydt[4] = 0.;
-                    dydt[7] = 0.;
-                    if (y[7] == 0.) {
-                        dydt[3] = 0.;
-                        dydt[5] = (-(power2(y[5]) + power2(E / g11_1)) + power2(y[6]) * r_1) * r_2 * dydt[0];
-                        dydt[6] = 0.;
-                    } else if (isPole(y[2])) {
-                        throw std::domain_error("Non-zero angular velocity with sin(theta) == 0.");
-                    } else {
-                        const T L2 = power2(y[7]);
-                        const T sin_1_theta = 1. / sinTheta(y[2]), sin_2_theta = power2(sin_1_theta);
-                        //[\tau,r,\theta>\pi/2?\theta-\pi:\theta,\phi,1+p_t,p_r,p_\theta,p_\phi]
-                        dydt[3] = y[7] * sin_2_theta * r_2 * dydt[0]; // d\phi/dt
-                        dydt[5] =
-                            (-(power2(y[5]) + power2(E / g11_1)) + (power2(y[6]) + L2 * sin_2_theta) * r_1) * r_2 * dydt[0];
-                        dydt[6] = sin_2_theta * L2 * cosTheta(y[2]) * sin_1_theta * r_2 * dydt[0];
+                        sin_theta = sinTheta(y[2]);
+                        cos_theta = cosTheta(y[2]);
+                        cot_theta = cos_theta / sin_theta;
                     }
+                    const T r_g11_1 = y[1] - 2., r_1 = 1. / y[1];
+                    const T a = y[5] / (r_g11_1 * y[1]);
+                    const T angular_speed2 = power2(y[6]) + power2(sin_theta * y[7]);
+                    dydt[0] = y[4];
+                    dydt[1] = y[5];
+                    dydt[2] = y[6];
+                    dydt[3] = y[7];
+                    T b;
+                    if (time == TimeSystem::T) {
+                        b = (y[1] - 3.) * a;
+                        dydt[4] = 2. * a * y[4];
+                        dydt[5] = r_g11_1 * (angular_speed2 - power3(r_1)) + 3. * a * y[5];
+                    } else {
+                        b = y[5] * r_1;
+                        dydt[5] = r_g11_1 * (angular_speed2 - power3(r_1) * power2(y[4])) + a * y[5];
+                        dydt[4] = -2. * a * y[4];
+                    }
+                    dydt[6] = -2. * b * y[6] + sin_theta * cos_theta * power2(y[7]);
+                    dydt[7] = -2. * (b + cot_theta * y[6]) * y[7];
                 };
                 return StatusCode::SUCCESS;
             }
-        } else if (time == TimeSystem::TAU && dynamics == DynamicalSystem::LAGRANGIAN && motion == MotionMode::GEODESIC) {
-            system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y, boost::numeric::ublas::bounded_vector<T, 8> &dydt,
-                        T) {
-                dydt[0] = y[4]; // dt/d\tau
-                dydt[1] = y[5]; // dr/d\tau
-                dydt[2] = y[6]; // d\theta/d\tau
-                dydt[3] = y[7]; // d\phi/d\tau
-                const T r = y[1], sin_theta = sinTheta(y[2]), cos_theta = cosTheta(y[2]);
-                const T rm2 = r - 2., r_1 = 1. / r;
-                const T rm2r_1 = 1. / (rm2 * r);
-                // d^2\tau/dt^2=-(d\tau/dt)^3*(d^2t/d\tau^2)
-                dydt[4] = -2. * y[5] * rm2r_1 * y[4];
-                // d^2r/dt^2=(d^2r/d\tau^2)*(d\tau/dt)^2+(dr/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                dydt[5] =
-                    -rm2 * power3(r_1) * power2(y[4]) + rm2r_1 * power2(y[5]) + rm2 * (power2(y[6]) + power2(sin_theta * y[7]));
-                // d^2\theta/dt^2=(d^2\theta/d\tau^2)*(d\tau/dt)^2+(d\theta/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                dydt[6] = -2. * r_1 * y[5] * y[6] + sin_theta * cos_theta * power2(y[7]);
-                if (y[7] == 0.) {
+            if (motion == MotionMode::CIRCULAR) {
+                system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                            boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
+                    dydt[0] = y[4]; // d\tau/dt
+                    dydt[1] = 0.;   // dr/dt
+                    dydt[2] = 0.;   // d\theta/dt
+                    dydt[3] = y[7]; // d\phi/dt
+                    dydt[4] = 0.;
+                    dydt[5] = 0.;
+                    dydt[6] = 0.;
                     dydt[7] = 0.;
-                } else if (isPole(y[2])) {
-                    throw std::domain_error("Non-zero angular velocity with sin(theta) == 0.");
-                } else {
-                    // d^2\phi/dt^2=(d^2\phi/d\tau^2)*(d\tau/dt)^2+(d\phi/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                    dydt[7] = -2. * (r_1 * y[5] + cos_theta / sin_theta * y[6]) * y[7];
+                };
+                return StatusCode::SUCCESS;
+            }
+            if (time != TimeSystem::T) {
+                return StatusCode::NOT_IMPLEMENTED;
+            }
+            if (motion == MotionMode::CONICAL) {
+                system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                            boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
+                    const T r = y[1];
+                    if (r <= 2.) {
+                        throw std::domain_error("Schwarzschild orbital radius r <= 2");
+                    }
+                    const T sin2_theta = power2(sin(y[2]));
+                    const T g00 = -1. + 2. / r, g11 = -1. / g00, g33 = r * r * sin2_theta;
+                    dydt[0] = y[4]; // d\tau/dt
+                    dydt[1] = y[5]; // dr/dt
+                    dydt[2] = 0.;   // d\theta/dt = 0.
+                    dydt[3] = y[7]; // d\phi/dt
+                    // d^2\tau/dt^2 = d^2\tau/dtdr * dr/dt
+                    dydt[4] = sin2_theta * y[5] * (r * (-g00 - g11 * y[5] * y[5] - y[4] * y[4]) + 1. + power2(g11 * y[5])) /
+                              (y[4] * (g33 + power2(g33 * y[7] / y[4])));
+                    // d^2r/dt^2 = 0.
+                    dydt[5] = 0.;
+                    // d^2\theta/dt^2 = 0.
+                    dydt[6] = 0.;
+                    // d^2\phi/dt^2 = d(d\phi/dt)/dr * dr/dt
+                    dydt[7] = y[7] * (-2. / r * y[5] + dydt[4] / y[4]);
+                };
+                return StatusCode::SUCCESS;
+            } else if (motion == MotionMode::CYLINDRICAL) {
+                system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                            boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
+                    const T r = y[1];
+                    if (r <= 2.) {
+                        throw std::domain_error("Schwarzschild orbital radius r <= 2");
+                    }
+                    const T r_1 = 1. / r;
+                    const T g11 = 1. / (1. - 2. * r_1);
+                    dydt[0] = y[4]; // d\tau/dt
+                    dydt[1] = y[5]; // dr/dt
+                    dydt[2] = y[6]; // d\theta/dt.
+                    dydt[3] = y[7]; // d\phi/dt
+                    // d^2r/dt^2 = r * (d\theta/dt)^2
+                    dydt[5] = r * y[6] * y[6];
+                    // d^2\theta/dt^2 =
+                    dydt[6] = -2. * r_1 * y[5] * y[6];
+                    // d^2\phi/dt^2 = 0.
+                    dydt[7] = 0.;
+                    // d^2\tau/dt^2 = d^2\tau/dtdr * dr/dt
+                    dydt[4] = (r_1 * (1. + power2(g11 * y[5])) - 2. * g11 * dydt[5]) * r_1 * y[5] / y[4];
+                };
+                return StatusCode::SUCCESS;
+            } else if (motion == MotionMode::CONICAL_FIXED_ENERGY) {
+                system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                            boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
+                    const T r = y[1];
+                    if (r <= 2.) {
+                        throw std::domain_error("Schwarzschild orbital radius r <= 2");
+                    }
+                    const T r_1 = 1. / r, r_2 = power2(r_1);
+                    const T g00 = -1. + 2. * r_1, g11 = -1. / g00;
+                    dydt[0] = y[4]; // d\tau/dt
+                    dydt[1] = y[5]; // dr/dt
+                    dydt[2] = 0.;   // d\theta/dt = 0.
+                    dydt[3] = y[7]; // d\phi/dt
+                    // dE/dt = 0 ==> d^2\tau/dt^2
+                    dydt[4] = 2. * y[4] * y[5] * g11 * r_2;
+                    // d^2\theta/dt^2 = 0.
+                    dydt[6] = 0.;
+                    // d^2\phi/dt^2 = d(d\phi/dt)/dr * dr/dt
+                    dydt[7] = 2. * y[5] * y[7] * r_1 * (g11 * r_1 - 1.);
+                    // Norm = -1 ==> d^2r/dt^2
+                    dydt[5] = -g00 * (r_2 * (power2(g11 * y[5]) - 2. * power2(y[4]) * g11 + 1) -
+                                      power2(y[7] * sinTheta(y[2])) * (2. * g11 - r));
+                };
+                return StatusCode::SUCCESS;
+            } else if (motion == MotionMode::CYLINDRICAL_FIXED_ENERGY) {
+                system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                            boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
+                    const T r = y[1];
+                    if (r <= 2.) {
+                        throw std::domain_error("Schwarzschild orbital radius r <= 2");
+                    }
+                    const T r_1 = 1. / r, r_2 = power2(r_1);
+                    const T r2 = power2(r);
+                    const T sin_theta = sinTheta(y[2]), cos_theta = cosTheta(y[2]);
+                    const T sin2_theta = power2(sin_theta), cos2_theta = power2(cos_theta);
+                    const T g00 = -1. + 2. * r_1, g11 = -1. / g00, g33 = r2 * sin2_theta;
+                    dydt[0] = y[4]; // d\tau/dt
+                    dydt[1] = y[5]; // dr/dt
+                    dydt[2] = y[6]; // d\theta/dt.
+                    dydt[3] = y[7]; // d\phi/dt
+                    // dE/dt = 0 ==> d^2\tau/dt^2
+                    dydt[4] = -2. * y[4] * y[5] / (g00 * r2);
+                    // dL/dt = 0 ==> d^2\phi/dt^2
+                    dydt[7] = dydt[4] * y[7] / y[4];
+                    // d^2\theta/dt^2 =
+                    dydt[6] = (-y[4] * dydt[4] + y[5] * r_2 * (1. + power2(g11 * y[5])) -
+                               r * y[5] * power2(y[6]) * (1. + g11 * (1. + cos2_theta) / sin2_theta) - g33 * y[7] * dydt[7]) /
+                              (-r * y[5] * sin_theta / cos_theta - g11 * y[5] * r * cos_theta / sin_theta);
+                    // d^2r/dt^2 = r * (d\theta/dt)^2
+                    dydt[5] = r * ((1. + cos2_theta) * power2(y[6]) - sin_theta * cos_theta * dydt[6]) / sin2_theta;
+                };
+                return StatusCode::SUCCESS;
+            }
+        } else if (motion == MotionMode::GEODESIC) {
+            // [ORB-23] formulas/met/schwarzschild.py
+            system = [time](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                            boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
+                T J = 0., sin_1_theta = 0., cos_theta = 0.;
+                if (y[7] != 0.) {
+                    if (poleSign(y[2]) != 0) {
+                        throw std::domain_error("Non-zero angular momentum with sin(theta) == 0.");
+                    }
+                    sin_1_theta = 1. / sinTheta(y[2]);
+                    J = y[7] * sin_1_theta;
+                    cos_theta = cosTheta(y[2]);
                 }
+                const T r_1 = 1. / y[1], r_2 = power2(r_1), g11_1 = 1. - 2. * r_1;
+                const T E = 1. - y[4], ut = E / g11_1, L_total2 = power2(y[6]) + power2(J);
+                T factor;
+                if (time == TimeSystem::T) {
+                    dydt[0] = g11_1 / E; // dlambda/dt
+                    dydt[1] = g11_1 * y[5] * dydt[0];
+                    factor = r_2 * dydt[0];
+                    dydt[5] = (L_total2 * r_1 - power2(y[5])) * factor - ut * r_2;
+                } else {
+                    dydt[0] = ut; // dt/dlambda
+                    dydt[1] = g11_1 * y[5];
+                    factor = r_2;
+                    dydt[5] = (L_total2 * r_1 - power2(y[5]) - power2(ut)) * factor;
+                }
+                dydt[2] = y[6] * factor;
+                dydt[3] = J * sin_1_theta * factor;
+                dydt[4] = 0.;
+                dydt[6] = J * cos_theta * dydt[3];
+                dydt[7] = 0.;
             };
             return StatusCode::SUCCESS;
         }
-        throw std::logic_error("Schwarzschild::getIntegrationSystem() invaild");
+        return StatusCode::NOT_IMPLEMENTED;
     }
 };
 } // namespace sbody

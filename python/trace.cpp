@@ -34,23 +34,23 @@ py::array_t<double> fastTrace(const double r_observer, const double theta_observ
                               const double cos_theta_observer, const double r_target, const double theta_target,
                               const double phi_target) {
     InfraContext infra_context(TRACE_LOG_LEVEL, TRACE_STD_OUT, TRACE_STD_ERR);
-    ublas::bounded_vector<double, 8> target, photon;
+    ublas::bounded_vector<double, 8> target, photon_object, photon_observer;
     target.clear();
     target[1] = r_target;
     target[2] = theta_target;
     target[3] = phi_target;
-    double alpha = 0., beta = 0., photon_time;
-    if (int status = Schwarzschild<double>().fastTrace(r_observer, theta_observer, sin_theta_observer, cos_theta_observer,
-                                                       r_target, theta_target, phi_target, target, alpha, beta, photon,
-                                                       photon_time, TRACE_ABS_ACC, TRACE_REL_ACC, infra_context);
+    double alpha = 0., beta = 0., photon_emission_time;
+    if (int status = Schwarzschild<double>().fastTrace(
+            r_observer, theta_observer, sin_theta_observer, cos_theta_observer, r_target, theta_target, phi_target, target,
+            alpha, beta, photon_object, photon_observer, photon_emission_time, TRACE_ABS_ACC, TRACE_REL_ACC, infra_context);
         status != StatusCode::SUCCESS) {
         return py::array_t<double>();
     }
     std::vector<double> result(11);
     for (std::size_t index = 0; index < 8; ++index) {
-        result[index] = photon[index];
+        result[index] = photon_object[index];
     }
-    result[8] = photon_time;
+    result[8] = photon_emission_time;
     result[9] = alpha;
     result[10] = beta;
     py::array::ShapeContainer result_shape(std::vector<std::size_t>{11});

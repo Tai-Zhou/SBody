@@ -153,32 +153,33 @@ int polishCubicRoot(T a, T b, T c, T roots[], int root_num) {
 
 template <typename T>
 int polySolveCubic(T a, T b, T c, T roots[]) {
-    using std::abs, std::acos, std::cbrt, std::cos, std::sin, std::sqrt;
+    using std::abs, std::atan2, std::cbrt, std::cos, std::sin, std::sqrt;
     if (c == 0.) {
         roots[0] = 0.;
         int root_num = polySolveQuadratic<T>(1., a, b, roots + 1) + 1;
         return polishCubicRoot(a, b, c, roots, root_num);
     }
-    T B = (a * a - 3. * b) / 9.;
-    T C = (2. * a * a * a - 9. * a * b + 27. * c) / 54.;
-    T Delta = C * C - B * B * B;
+    const T A = a / 3.;
+    const T B = power2(A) - b / 3.;
+    const T C = power3(A) + 0.5 * (c - A * b);
+    const T Delta = power2(C) - power3(B);
     if (Delta < 0.) {
-        T sqrt_B = sqrt(B);
-        T theta = acos(C / (B * sqrt_B)) / 3.;
-        T sqrt3_sin_theta = boost::math::constants::root_three<T>() * sin(theta);
-        T cos_theta = cos(theta);
-        roots[0] = -2. * sqrt_B * cos_theta - a / 3.;
-        roots[1] = sqrt_B * (cos_theta - sqrt3_sin_theta) - a / 3.;
-        roots[2] = sqrt_B * (cos_theta + sqrt3_sin_theta) - a / 3.;
+        const T sqrt_B = sqrt(B);
+        const T theta = atan2(sqrt(-Delta), C) / 3.;
+        const T sqrt3_sin_theta = boost::math::constants::root_three<T>() * sin(theta);
+        const T cos_theta = cos(theta);
+        roots[0] = -2. * sqrt_B * cos_theta - A;
+        roots[1] = sqrt_B * (cos_theta - sqrt3_sin_theta) - A;
+        roots[2] = sqrt_B * (cos_theta + sqrt3_sin_theta) - A;
         return polishCubicRoot(a, b, c, roots, 3);
     }
-    T X = (C >= 0. ? -1. : 1.) * cbrt(abs(C) + sqrt(Delta));
-    T Y = X == 0. ? 0. : B / X;
-    roots[0] = X + Y - a / 3.;
-    if (X == Y || Delta == 0.) {
-        roots[1] = roots[2] = -X - a / 3.;
+    const T D = (C >= 0. ? -1. : 1.) * cbrt(abs(C) + sqrt(Delta));
+    if (Delta == 0.) {
+        roots[0] = 2. * D - A;
+        roots[1] = roots[2] = -D - A;
         return polishCubicRoot(a, b, c, roots, 3);
     }
+    roots[0] = D + B / D - A;
     return polishCubicRoot(a, b, c, roots, 1);
 }
 

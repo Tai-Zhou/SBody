@@ -12,6 +12,7 @@
 
 #define BOOST_TEST_MODULE kerr_metric_test
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <tuple>
@@ -107,8 +108,36 @@ boost::numeric::ublas::bounded_vector<double, 8> makePosition(double radius, dou
 class KerrProbe : public Kerr<double> {
   public:
     explicit KerrProbe(double spin) : Kerr<double>(spin) {}
-    using Kerr<double>::uFIntegral;
+    using Kerr<double>::completePhoton;
+    using Kerr<double>::equatorialIntegral;
+    using Kerr<double>::fastTraceNearOpposition;
+    using Kerr<double>::Vector;
     using Kerr<double>::uIntegral;
+
+    // Reconstruct the two time integrals from the same limits as the azimuth integrals.
+    int radialIntegrals(double l, double q2, double u_obs, double gamma, double &u, double &du, double &I_u_plus,
+                        double &I_u_minus, double &I_u_2, double &I_u_4, double &I_double) const {
+        std::array<double, 4> r_roots;
+        int root_num;
+        double m, quadratic1, quadratic2, u_turn, u_integral_end, delta_gamma;
+        if (int status = radialInverseIntegral(l, q2, u_obs, gamma, u, du, r_roots, root_num, m, quadratic1, quadratic2, u_turn,
+                                               u_integral_end, delta_gamma, I_u_plus, I_u_minus, I_double);
+            status != StatusCode::SUCCESS) {
+            return status;
+        }
+        if (u_turn == 0.) {
+            I_u_2 = std::log1p(gamma / u_obs);
+            I_u_4 = gamma / (u_obs * u);
+        } else {
+            I_u_2 = radialPathIntegral(-2, 0., 1., u_obs, u_integral_end, u_turn, du < 0., r_roots, root_num, m, quadratic1,
+                                       quadratic2) +
+                    delta_gamma / u_integral_end;
+            I_u_4 = radialPathIntegral(-4, 0., 1., u_obs, u_integral_end, u_turn, du < 0., r_roots, root_num, m, quadratic1,
+                                       quadratic2) +
+                    delta_gamma / power2(u_integral_end);
+        }
+        return StatusCode::SUCCESS;
+    }
     double uPlus1() const { return u_plus_1_; }
     double uPlus() const { return u_plus_; }
     double uMinus1() const { return u_minus_1_; }
@@ -134,8 +163,9 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoRoundTrip) {
                                 StatusCode::SUCCESS);
             BOOST_CHECK_EQUAL(times[1] > 0., turns);
             for (int j = 0; j <= int(turns); ++j) {
-                double u, du, p, m, i2, i4;
-                BOOST_REQUIRE_EQUAL(kerr.uFIntegral(l, q2, U_OBS, times[j], u, du, p, m, i2, i4), StatusCode::SUCCESS);
+                double u, du, p, m, i2, i4, I_double;
+                BOOST_REQUIRE_EQUAL(kerr.radialIntegrals(l, q2, U_OBS, times[j], u, du, p, m, i2, i4, I_double),
+                                    StatusCode::SUCCESS);
                 BOOST_CHECK_SMALL(u - U_OBJ, 1e-12);
                 BOOST_CHECK_EQUAL(du < 0., j == 1);
                 const double potential =
@@ -158,14 +188,14 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoTurningPoint) {
                                        1. / U_OBS, U_OBS, 0.08, t0, t1, p0, p1, m0, m1, s0, s1, f0, f1),
                         StatusCode::SUCCESS);
     const double turn = 0.5 * (t0 + t1);
-    double u, du, p, m, i2, i4;
-    BOOST_REQUIRE_EQUAL(kerr.uFIntegral(-8., 9., U_OBS, 0., u, du, p, m, i2, i4), StatusCode::SUCCESS);
+    double u, du, p, m, i2, i4, I_double;
+    BOOST_REQUIRE_EQUAL(kerr.radialIntegrals(-8., 9., U_OBS, 0., u, du, p, m, i2, i4, I_double), StatusCode::SUCCESS);
     BOOST_CHECK_EQUAL(u, U_OBS);
     BOOST_CHECK_GT(du, 0.);
     for (double integral : {p, m, i2, i4}) {
         BOOST_CHECK_EQUAL(integral, 0.);
     }
-    BOOST_REQUIRE_EQUAL(kerr.uFIntegral(-8., 9., U_OBS, turn, u, du, p, m, i2, i4), StatusCode::SUCCESS);
+    BOOST_REQUIRE_EQUAL(kerr.radialIntegrals(-8., 9., U_OBS, turn, u, du, p, m, i2, i4, I_double), StatusCode::SUCCESS);
     BOOST_CHECK_SMALL(du, 1e-12);
     BOOST_CHECK_SMALL(p - 0.5 * (p0 + p1), 1e-12);
     BOOST_CHECK_SMALL(m - 0.5 * (m0 + m1), 1e-12);
@@ -173,16 +203,17 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoTurningPoint) {
     BOOST_CHECK_SMALL(i4 - 0.5 * (f0 + f1), 1e-8);
     const double u_turn = u, p_turn = p;
     for (double h : {-1e-10, 1e-10}) {
-        BOOST_REQUIRE_EQUAL(kerr.uFIntegral(-8., 9., U_OBS, turn + h, u, du, p, m, i2, i4), StatusCode::SUCCESS);
+        BOOST_REQUIRE_EQUAL(kerr.radialIntegrals(-8., 9., U_OBS, turn + h, u, du, p, m, i2, i4, I_double), StatusCode::SUCCESS);
         BOOST_CHECK_LT(du * h, 0.);
         BOOST_CHECK_SMALL(u - u_turn, 1e-14);
         BOOST_CHECK_SMALL(p - p_turn + h / (1. - kerr.uPlus1() * u_turn), 1e-14);
     }
-    BOOST_CHECK_EQUAL(kerr.uFIntegral(-8., 9., U_OBS, 3. * turn, u, du, p, m, i2, i4), StatusCode::DOMAIN_ERROR);
-    BOOST_CHECK_EQUAL(kerr.uFIntegral(1., 4., U_OBS, 1., u, du, p, m, i2, i4), StatusCode::FALL_INTO_BLACK_HOLE);
-    BOOST_CHECK_EQUAL(kerr.uFIntegral(1., 4., U_OBS, -1., u, du, p, m, i2, i4), StatusCode::INVALID_ARGUMENT);
-    BOOST_CHECK_EQUAL(kerr.uFIntegral(1., 4., U_OBS, std::numeric_limits<double>::quiet_NaN(), u, du, p, m, i2, i4),
-                      StatusCode::NUMERIC_ERROR);
+    BOOST_CHECK_EQUAL(kerr.radialIntegrals(-8., 9., U_OBS, 3. * turn, u, du, p, m, i2, i4, I_double), StatusCode::DOMAIN_ERROR);
+    BOOST_CHECK_EQUAL(kerr.radialIntegrals(1., 4., U_OBS, 1., u, du, p, m, i2, i4, I_double), StatusCode::FALL_INTO_BLACK_HOLE);
+    BOOST_CHECK_EQUAL(kerr.radialIntegrals(1., 4., U_OBS, -1., u, du, p, m, i2, i4, I_double), StatusCode::INVALID_ARGUMENT);
+    BOOST_CHECK_EQUAL(
+        kerr.radialIntegrals(1., 4., U_OBS, std::numeric_limits<double>::quiet_NaN(), u, du, p, m, i2, i4, I_double),
+        StatusCode::NUMERIC_ERROR);
 }
 
 BOOST_AUTO_TEST_CASE(TestKerrRadialMinoPrincipalRay) {
@@ -192,8 +223,8 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoPrincipalRay) {
     const double start = std::atan(0.5 * U_OBS), end = start + 0.5 * GAMMA;
     const double expected = 2. * std::tan(end);
     for (double q2 : {-0.25, -0.25 + 1e-14}) {
-        double u, du, p, m, i2, i4;
-        BOOST_REQUIRE_EQUAL(kerr.uFIntegral(0., q2, U_OBS, GAMMA, u, du, p, m, i2, i4), StatusCode::SUCCESS);
+        double u, du, p, m, i2, i4, I_double;
+        BOOST_REQUIRE_EQUAL(kerr.radialIntegrals(0., q2, U_OBS, GAMMA, u, du, p, m, i2, i4, I_double), StatusCode::SUCCESS);
         BOOST_CHECK_SMALL(u - expected, 1e-13);
         BOOST_CHECK_SMALL(du - (1. + 0.25 * power2(expected)), 1e-13);
         BOOST_CHECK_SMALL(i2 - std::log(std::sin(end) / std::sin(start)), 1e-13);
@@ -204,14 +235,134 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoPrincipalRay) {
 BOOST_AUTO_TEST_CASE(TestKerrRadialMinoExtremal) {
     // U = (1-u)^3 (1+3u). With y = sqrt(4/(1-u)-3), y' = 2 and y goes from 2 to 3.
     const KerrProbe kerr(1.);
-    double u, du, p, m, i2, i4;
-    BOOST_REQUIRE_EQUAL(kerr.uFIntegral(2., 3., 3. / 7., 0.5, u, du, p, m, i2, i4), StatusCode::SUCCESS);
+    double u, du, p, m, i2, i4, I_double;
+    BOOST_REQUIRE_EQUAL(kerr.radialIntegrals(2., 3., 3. / 7., 0.5, u, du, p, m, i2, i4, I_double), StatusCode::SUCCESS);
     BOOST_CHECK_SMALL(u - 2. / 3., 1e-14);
     BOOST_CHECK_SMALL(du - 1. / 3., 1e-14);
     BOOST_CHECK_SMALL(p + 7. / 6., 1e-14);
-    BOOST_CHECK_SMALL(m - p, 1e-14);
+    BOOST_CHECK_EQUAL(m, p);
     BOOST_CHECK_SMALL(i2 - 0.5 - std::log(1.5), 1e-14);
     BOOST_CHECK_SMALL(i4 - 5. / 3., 1e-14);
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrPositionOnlyIntegrals) {
+    const KerrProbe metric(1.);
+    constexpr double U_OBS = 0.01, GAMMA = 0.05;
+    KerrFastTraceParameters<double> params(&metric, 100., 1.e4, U_OBS, 0.125, 0., 0., std::acos(0.), 1., 0., 0., 1., 0.5,
+                                           false);
+    // The principal ray has U = 1 and needs the double horizon pole even for the position.
+    KerrProbe::Vector point, residual;
+    point[0] = -1.;
+    point[1] = 0.;
+    point[2] = GAMMA;
+    params.t_ = params.tau_ = -1.;
+    BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, residual, nullptr, params), StatusCode::SUCCESS);
+    BOOST_CHECK(!params.photon_hit_valid_);
+    BOOST_CHECK_EQUAL(params.t_, -1.);
+    BOOST_CHECK_EQUAL(params.tau_, -1.);
+    BOOST_CHECK_EQUAL(params.I_u_minus_, params.I_u_plus_);
+    BOOST_CHECK_SMALL(params.I_double_ - GAMMA / ((1. - U_OBS) * (1. - params.u_f_)), 1e-14);
+    BOOST_REQUIRE_EQUAL(metric.completePhoton(point, params), StatusCode::SUCCESS);
+    BOOST_CHECK_SMALL(params.tau_ + GAMMA / (U_OBS * (U_OBS + GAMMA)), 1e-13);
+    double I_u_4 = -1.;
+    double emission = -1., du_dgamma = -1.;
+    const double phi = metric.equatorialIntegral(1., false, params, I_u_4, emission, du_dgamma, false);
+    BOOST_CHECK_EQUAL(I_u_4, -1.);
+    BOOST_CHECK_EQUAL(emission, -1.);
+    BOOST_CHECK_EQUAL(du_dgamma, -1.);
+    BOOST_CHECK_SMALL(phi - metric.equatorialIntegral(1., false, params, I_u_4, emission, du_dgamma, true), 1e-14);
+    BOOST_CHECK_GT(I_u_4, 0.);
+    BOOST_CHECK_EQUAL(du_dgamma, 1.);
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrDeferredPolarTime) {
+    // At q2 = l = 0 the polar solution is sech(z), with z = z0 + a * gamma.
+    constexpr double SPIN = 0.5, MU_OBS = 0.5, U_OBS = 0.05, GAMMA = 0.2;
+    const KerrProbe metric(SPIN);
+    const double sin_theta = std::sqrt(1. - MU_OBS * MU_OBS);
+    double u, du, I_u_plus, I_u_minus, I_u_2, I_u_4, I_double;
+    BOOST_REQUIRE_EQUAL(metric.radialIntegrals(0., 0., U_OBS, GAMMA, u, du, I_u_plus, I_u_minus, I_u_2, I_u_4, I_double),
+                        StatusCode::SUCCESS);
+    for (double direction : {-1., 1.}) {
+        KerrFastTraceParameters<double> params(&metric, 20., 400., U_OBS, 0.125, MU_OBS, 0.2, std::acos(MU_OBS), sin_theta, 0.,
+                                               0., 1., 0.5, false);
+        KerrProbe::Vector point, residual;
+        point[0] = 0.;
+        point[1] = direction * SPIN * MU_OBS;
+        point[2] = GAMMA;
+        BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, residual, nullptr, params), StatusCode::SUCCESS);
+        BOOST_CHECK_EQUAL(params.k_mu_, 1.);
+        BOOST_REQUIRE_EQUAL(metric.completePhoton(point, params), StatusCode::SUCCESS);
+        BOOST_CHECK_EQUAL(params.Q_, 0.);
+        const double z0 = -direction * std::atanh(sin_theta), z = z0 + SPIN * GAMMA;
+        BOOST_CHECK_SMALL(params.mu_f_ - 1. / std::cosh(z), 1e-14);
+        BOOST_CHECK_SMALL(params.tau_ + I_u_4 + SPIN * (std::tanh(z) - std::tanh(z0)), 1e-13);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrDifferencePreservesPhotonCache) {
+    namespace ublas = boost::numeric::ublas;
+    constexpr double THETA = 1.1;
+    for (double spin : {-1., 0.9, 1.}) {
+        const KerrProbe metric(spin);
+        KerrFastTraceParameters<double> params(&metric, 20., 400., 0.05, 0.125, std::cos(THETA), 0.2, THETA, std::sin(THETA),
+                                               0., 0., 1., 0.5, false);
+        ublas::bounded_vector<double, 3> point, residual, expected;
+        ublas::bounded_matrix<double, 3, 3> jacobian, expected_jacobian;
+        point[0] = 4.;
+        point[1] = -2.;
+        point[2] = 0.04;
+        BOOST_CHECK_EQUAL(metric.completePhoton(point, params), StatusCode::INVALID_ARGUMENT);
+        BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, residual, &jacobian, params), StatusCode::SUCCESS);
+        BOOST_REQUIRE_EQUAL(metric.completePhoton(point, params), StatusCode::SUCCESS);
+        const auto accepted = params;
+        point[0] += 0.1;
+        BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, residual, nullptr, params), StatusCode::SUCCESS);
+        BOOST_CHECK(params.photon_hit_valid_);
+        BOOST_CHECK_EQUAL(params.t_, accepted.t_);
+        BOOST_CHECK_EQUAL(ublas::norm_inf(params.photon_hit_ - accepted.photon_hit_), 0.);
+        BOOST_CHECK_EQUAL(metric.completePhoton(accepted.xy_gamma_, params), StatusCode::INVALID_ARGUMENT);
+        BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, expected, &expected_jacobian, params), StatusCode::SUCCESS);
+        BOOST_CHECK_SMALL(ublas::norm_inf(residual - expected), 1e-12);
+        BOOST_REQUIRE_EQUAL(metric.completePhoton(point, params), StatusCode::SUCCESS);
+        BOOST_CHECK_EQUAL(ublas::norm_inf(params.xy_gamma_ - point), 0.);
+        BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, residual, &jacobian, params), StatusCode::SUCCESS);
+        BOOST_CHECK_SMALL(ublas::norm_inf(residual - expected), 1e-12);
+        BOOST_CHECK_SMALL(ublas::norm_inf(ublas::column(jacobian, 2) - ublas::column(expected_jacobian, 2)), 1e-12);
+        point[2] = -1.;
+        BOOST_CHECK_EQUAL(metric.photonPositionResidual(point, residual, nullptr, params), StatusCode::INVALID_ARGUMENT);
+        point[2] = 0.04;
+        BOOST_CHECK_EQUAL(metric.completePhoton(point, params), StatusCode::INVALID_ARGUMENT);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrOppositionWinningCache) {
+    namespace ublas = boost::numeric::ublas;
+    constexpr double R_OBS = 1000., THETA_OBJ = 1.5702727280192983;
+    const KerrProbe metric(0.99);
+    for (double phi : {2.873859146333863, 2.874033679259062}) {
+        double iota, sin_iota, cos_iota, separation;
+        rotationAngleOfPerpendicularCoordiante(1., 0., std::sin(THETA_OBJ), std::cos(THETA_OBJ), std::sin(phi), std::cos(phi),
+                                               iota, sin_iota, cos_iota, separation);
+        KerrFastTraceParameters<double> params(&metric, R_OBS, R_OBS * R_OBS, 1. / R_OBS, 0.2, 0., std::cos(THETA_OBJ),
+                                               std::acos(0.), 1., iota, sin_iota, cos_iota, separation, false);
+        ublas::bounded_vector<double, 3> root, residual;
+        BOOST_REQUIRE_EQUAL(metric.fastTraceNearOpposition(params, 1e-11, root), StatusCode::SUCCESS);
+        BOOST_REQUIRE(params.photon_hit_valid_);
+        KerrFastTraceParameters<double> check(&metric, R_OBS, R_OBS * R_OBS, 1. / R_OBS, 0.2, 0., std::cos(THETA_OBJ),
+                                              std::acos(0.), 1., iota, sin_iota, cos_iota, separation, false);
+        BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(root, residual, nullptr, check), StatusCode::SUCCESS);
+        BOOST_REQUIRE_EQUAL(metric.completePhoton(root, check), StatusCode::SUCCESS);
+        BOOST_CHECK_SMALL(ublas::norm_1(residual), 5e-13);
+        BOOST_CHECK_SMALL(ublas::norm_inf(params.photon_hit_ - check.photon_hit_), 1e-11);
+        BOOST_CHECK_SMALL(params.t_ - check.t_, 1e-11);
+        BOOST_CHECK_SMALL(params.tau_ - check.tau_, 1e-11);
+        BOOST_CHECK_EQUAL(params.E_, check.E_);
+        BOOST_CHECK_EQUAL(params.L_, check.L_);
+        BOOST_CHECK_EQUAL(params.Q_, check.Q_);
+        BOOST_CHECK_EQUAL(params.u_dir_, check.u_dir_);
+        BOOST_CHECK_EQUAL(params.mu_dir_, check.mu_dir_);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(TestKerrMetricTensor) {
@@ -281,38 +432,30 @@ BOOST_AUTO_TEST_CASE(TestKerrInnerHorizonPole) {
     }
 }
 
-BOOST_AUTO_TEST_CASE(TestCarterConstantToAlphaBeta) {
-    for (const CarterReference &reference : CARTER_REFERENCE) {
-        double alpha = 0., beta = 0.;
-        int status;
-        if (reference.spin == 0.) {
-            const Schwarzschild<double> schwarzschild;
-            status = schwarzschild.angularMomentumCarterConstantToAlphaBeta(reference.l, reference.q2, reference.cos_theta,
-                                                                            reference.sin_theta, alpha, beta);
-        } else {
-            const Kerr<double> kerr(reference.spin);
-            status = kerr.angularMomentumCarterConstantToAlphaBeta(reference.l, reference.q2, reference.cos_theta,
-                                                                   reference.sin_theta, alpha, beta);
-        }
-        BOOST_REQUIRE_EQUAL(status, StatusCode::SUCCESS);
-        BOOST_CHECK_CLOSE_FRACTION(alpha, reference.alpha, RELATIVE_TOLERANCE);
-        BOOST_CHECK_CLOSE_FRACTION(beta, reference.beta, RELATIVE_TOLERANCE);
-    }
-}
-
-BOOST_AUTO_TEST_CASE(TestCarterConstantToAlphaBetaDomain) {
+BOOST_AUTO_TEST_CASE(TestAsymptoticPhotonConstants) {
+    constexpr double R = 1e15;
     const Schwarzschild<double> schwarzschild;
-    const Kerr<double> kerr(0.5);
-    double alpha = 0., beta = 0.;
-    BOOST_CHECK_EQUAL(schwarzschild.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 0., alpha, beta), StatusCode::FAILURE);
-    BOOST_CHECK_EQUAL(kerr.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 0., alpha, beta), StatusCode::FAILURE);
-    BOOST_CHECK_EQUAL(schwarzschild.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 1., alpha, beta),
-                      StatusCode::DOMAIN_ERROR);
-    BOOST_CHECK_EQUAL(kerr.angularMomentumCarterConstantToAlphaBeta(1., 0., 1., 1., alpha, beta), StatusCode::DOMAIN_ERROR);
-    BOOST_CHECK_EQUAL(schwarzschild.angularMomentumCarterConstantToAlphaBeta(0., 0., 0., 1., alpha, beta), StatusCode::SUCCESS);
-    BOOST_CHECK_SMALL(beta, RELATIVE_TOLERANCE);
-    BOOST_CHECK_EQUAL(kerr.angularMomentumCarterConstantToAlphaBeta(0., 0., 0., 1., alpha, beta), StatusCode::SUCCESS);
-    BOOST_CHECK_SMALL(beta, RELATIVE_TOLERANCE);
+    for (const auto &reference : CARTER_REFERENCE) {
+        const Kerr<double> kerr(reference.spin);
+        const Metric<double> *metric = &kerr;
+        if (reference.spin == 0.) {
+            metric = &schwarzschild;
+        }
+        for (double beta : {-reference.beta, reference.beta}) {
+            auto ray = makePosition(R, std::atan2(reference.sin_theta, reference.cos_theta));
+            ray[5] = 1.;
+            ray[6] = beta / power2(R);
+            ray[7] = -reference.alpha / (power2(R) * reference.sin_theta);
+            BOOST_REQUIRE_EQUAL(metric->normalizeNullGeodesic(ray), StatusCode::SUCCESS);
+            const double energy = metric->energy(ray, TimeSystem::T, DynamicalSystem::LAGRANGIAN);
+            const double l = metric->angularMomentum(ray, TimeSystem::T, DynamicalSystem::LAGRANGIAN) / energy;
+            const double q2 = metric->carterConstant(ray, 0., TimeSystem::T, DynamicalSystem::LAGRANGIAN) / power2(energy);
+            BOOST_CHECK_CLOSE_FRACTION(l, reference.l, RELATIVE_TOLERANCE);
+            BOOST_CHECK_CLOSE_FRACTION(q2, reference.q2, RELATIVE_TOLERANCE);
+            BOOST_REQUIRE_EQUAL(metric->lagrangianToHamiltonian(ray), StatusCode::SUCCESS);
+            BOOST_CHECK_CLOSE_FRACTION(ray[6] / energy, beta, RELATIVE_TOLERANCE);
+        }
+    }
 }
 
 BOOST_AUTO_TEST_CASE(TestNullNormalizationRequiresPositiveFrequency) {

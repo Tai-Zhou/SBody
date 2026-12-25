@@ -61,7 +61,7 @@ struct TraceParameters {
     std::function<void(const boost::numeric::ublas::bounded_vector<T, 8> &, boost::numeric::ublas::bounded_vector<T, 8> &,
                        const T)>
         integration_system_;
-    T &photon_time_;
+    T &photon_emission_time_;
     /// Hamiltonian for photonAtTime, Lagrangian for traceToPlane.
     boost::numeric::ublas::bounded_vector<T, 8> photon_hit_;
     bool photon_hit_valid_ = false;
@@ -71,14 +71,16 @@ struct TraceParameters {
     const T t_final_;
     const T absolute_accuracy_;
     const T relative_accuracy_;
-    TraceParameters(const Metric<T> &metric, T &photon_time, T r, T r2, T theta_obs, T sin_theta_obs, T cos_theta_obs, T r_obj,
-                    T sin_theta_obj, T cos_theta_obj, T sin_phi_obj, T cos_phi_obj, T t_final, T absolute_accuracy,
+    TraceParameters(const Metric<T> &metric, T &photon_emission_time, T r, T r2, T theta_obs, T sin_theta_obs, T cos_theta_obs,
+                    T r_obj, T sin_theta_obj, T cos_theta_obj, T sin_phi_obj, T cos_phi_obj, T t_final, T absolute_accuracy,
                     T relative_accuracy)
-        : metric_(metric), photon_time_(photon_time), r_(r), r2_(r2), theta_obs_(theta_obs), sin_theta_obs_(sin_theta_obs),
-          cos_theta_obs_(cos_theta_obs), r_obj_(r_obj), x_obj_(r_obj * sin_theta_obj * cos_phi_obj),
-          y_obj_(r_obj * sin_theta_obj * sin_phi_obj), z_obj_(r_obj * cos_theta_obj), t_final_(t_final),
-          absolute_accuracy_(absolute_accuracy), relative_accuracy_(relative_accuracy) {
-        metric.getIntegrationSystem(integration_system_, TimeSystem::T, DynamicalSystem::HAMILTONIAN);
+        : metric_(metric), photon_emission_time_(photon_emission_time), r_(r), r2_(r2), theta_obs_(theta_obs),
+          sin_theta_obs_(sin_theta_obs), cos_theta_obs_(cos_theta_obs), r_obj_(r_obj),
+          x_obj_(r_obj * sin_theta_obj * cos_phi_obj), y_obj_(r_obj * sin_theta_obj * sin_phi_obj),
+          z_obj_(r_obj * cos_theta_obj), t_final_(t_final), absolute_accuracy_(absolute_accuracy),
+          relative_accuracy_(relative_accuracy) {
+        // An empty callback marks numerical tracing as unavailable.
+        (void)metric.getIntegrationSystem(integration_system_, TimeSystem::T, DynamicalSystem::HAMILTONIAN);
     }
 };
 template <typename T>
@@ -106,6 +108,10 @@ class View {
     const T cos_iota_;
     /// Position and velocity of the observer.
     boost::numeric::ublas::bounded_vector<T, 8> position_;
+    /// Orthonormal basis vectors as rows in Metric::localInertialFrame order, before screen rotation.
+    boost::numeric::ublas::bounded_matrix<T, 4, 4> observer_frame_;
+    boost::numeric::ublas::bounded_matrix<T, 4, 4> observer_dual_frame_;
+    int observer_frame_status_;
     /// time limit for the integration of photons.
     const T t_final_;
 
@@ -118,8 +124,8 @@ class View {
      * @param iota Rotational angle of the coordiante of the view, \f$\iota\f$.
      */
     View(const Metric<T> &metric, T r, T theta, T iota, T v_alpha = 0.0, T v_beta = 0.0)
-        : metric_(metric), r_(r), r2_(r * r), theta_(theta), sin_theta_(sinTheta(theta)), cos_theta_(cosTheta(theta)),
-          iota_(iota), sin_iota_([iota]() -> T {
+        : metric_(metric), r_(r), r2_(r * r), theta_(mapTheta(theta)), sin_theta_(sinTheta(theta_)),
+          cos_theta_(cosTheta(theta_)), iota_(iota), sin_iota_([iota]() -> T {
               using std::sin;
               return sin(iota);
           }()),
@@ -135,40 +141,96 @@ class View {
         position_[4] = 1.0;
         position_[5] = 0.0;
         T v_y = v_alpha * cos_iota_ + v_beta * sin_iota_, v_xz = v_beta * cos_iota_ - v_alpha * sin_iota_;
-        if (sin_theta_ < boost::math::tools::epsilon<T>()) {
+        if (const int pole = poleSign(theta_); pole != 0) {
             const T v = hypot(v_y, v_xz);
-            if (theta_ < boost::math::constants::half_pi<T>()) {
-                position_[2] = 0.;
-                position_[3] = atan2(-v_y, v_xz);
-                position_[6] = v / r_;
-            } else {
-                position_[2] = boost::math::constants::pi<T>();
-                position_[3] = atan2(-v_y, -v_xz);
-                position_[6] = -v / r_;
-            }
+            position_[3] = v == 0. ? T{0.} : atan2(-v_y, pole * v_xz);
+            position_[6] = pole * v / r_;
             position_[7] = 0.0;
         } else {
             position_[3] = 0.0;
             position_[6] = v_xz / r_;
             position_[7] = -v_y / (r * sin_theta_);
         }
-        metric_.normalizeTimelikeGeodesic(position_);
-        metric_.getIntegrationSystem(integration_system_, TimeSystem::T, DynamicalSystem::HAMILTONIAN);
+        observer_frame_status_ = metric_.normalizeTimelikeGeodesic(position_);
+        if (observer_frame_status_ == StatusCode::SUCCESS) {
+            observer_frame_status_ =
+                metric_.localInertialFrame(position_, TimeSystem::T, observer_frame_, observer_dual_frame_);
+        }
+        if (observer_frame_status_ != StatusCode::SUCCESS) {
+            observer_frame_.clear();
+            observer_dual_frame_.clear();
+        }
+        // A metric may provide fastTrace without a Hamiltonian system.
+        (void)metric_.getIntegrationSystem(integration_system_, TimeSystem::T, DynamicalSystem::HAMILTONIAN);
         // record[0] = alpha * cos_iota_ - beta * sin_iota_; // alpha
         // record[1] = beta * cos_iota_ + alpha * sin_iota_; // beta
     }
 
     /**
-     * @brief Initialize the position and velocity of a trace back photon.
+     * @brief Initialize a future-directed photon with unit energy in the observer frame.
+     * The unrotated local screen has axes -e_phi and +e_theta and focal length r.
      *
      * @param photon 8 dimensional vector
      * @param photon_time initial coordinate time, t_obs = r_obs.
      * @param alpha x position of the target in the observer's view.
      * @param beta y position of the target in the observer's view.
+     * @param dynamics Global representation of the returned T-system state.
      * @return status
      */
-    int initializePhoton(boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T alpha, T beta) const {
-        return metric_.initializePhoton(photon, photon_time, alpha, beta, r_, r2_, theta_, sin_theta_);
+    int initializePhoton(boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T alpha, T beta,
+                         DynamicalSystem dynamics = DynamicalSystem::LAGRANGIAN) const {
+        using std::hypot, std::isfinite;
+        if (observer_frame_status_ != StatusCode::SUCCESS) {
+            return observer_frame_status_;
+        }
+        const T length = hypot(r_, hypot(alpha, beta));
+        if (!(r_ > 0.) || !isfinite(length)) {
+            return StatusCode::DOMAIN_ERROR;
+        }
+        const T inv_length = 1. / length;
+        photon[0] = 0.;
+        photon[1] = r_;
+        photon[2] = theta_;
+        photon[3] = 0.;
+        photon[4] = 1.;
+        photon[5] = r_ * inv_length;
+        photon[6] = beta * inv_length;
+        photon[7] = -alpha * inv_length;
+        if (int status =
+                Metric<T>::momentumToGlobalFrame(photon, observer_frame_, observer_dual_frame_, TimeSystem::T, dynamics);
+            status != StatusCode::SUCCESS) {
+            return status;
+        }
+        if (dynamics == DynamicalSystem::LAGRANGIAN && !(photon[4] > 0.)) {
+            return StatusCode::NUMERIC_ERROR;
+        }
+        photon_time = r_;
+        return StatusCode::SUCCESS;
+    }
+
+    /// Project a received T-system state onto the unrotated screen of initializePhoton.
+    /// The returned local energy retains the input affine scale.
+    int photonOnScreen(const boost::numeric::ublas::bounded_vector<T, 8> &photon_observer, T &alpha, T &beta,
+                       T &observer_photon_energy, DynamicalSystem dynamics = DynamicalSystem::LAGRANGIAN) const {
+        using std::isfinite;
+        if (observer_frame_status_ != StatusCode::SUCCESS) {
+            return observer_frame_status_;
+        }
+        auto local = photon_observer;
+        if (int status = Metric<T>::momentumToLocalFrame(local, observer_frame_, observer_dual_frame_, TimeSystem::T, dynamics);
+            status != StatusCode::SUCCESS) {
+            return status;
+        }
+        if (!(local[5] > 0.)) {
+            return StatusCode::DOMAIN_ERROR;
+        }
+        alpha = -r_ * local[7] / local[5];
+        beta = r_ * local[6] / local[5];
+        observer_photon_energy = local[4];
+        if (!isfinite(alpha) || !isfinite(beta) || !isfinite(observer_photon_energy) || observer_photon_energy <= 0.) {
+            return StatusCode::NUMERIC_ERROR;
+        }
+        return StatusCode::SUCCESS;
     }
 
     /**
@@ -187,21 +249,23 @@ class View {
         namespace ublas = boost::numeric::ublas;
         using std::atan2, std::cos, std::hypot, std::sin, std::sqrt;
         T alpha, beta;
-        ublas::bounded_vector<T, 8> photon;
-        T photon_time;
+        ublas::bounded_vector<T, 8> photon_object, photon_observer;
+        T photon_emission_time;
         int status = StatusCode::SUCCESS;
         try {
             status = metric_.fastTrace(r_, theta_, sin_theta_, cos_theta_, position[1], position[2], position[3], position,
-                                       alpha, beta, photon, photon_time, absolute_accuracy, relative_accuracy, infra_context);
+                                       alpha, beta, photon_object, photon_observer, photon_emission_time, absolute_accuracy,
+                                       relative_accuracy, infra_context);
         } catch (...) {
             status = StatusCode::FAILURE;
         }
         if (status == StatusCode::SUCCESS) {
-            status = photonInformation(position, object_time, record, photon, photon_time, alpha, beta);
+            status = photonInformation(position, object_time, record, photon_object, photon_emission_time, alpha, beta,
+                                       photon_observer[1] != 0. ? &photon_observer : nullptr);
             if (status != StatusCode::SUCCESS) {
                 return status;
             }
-            return calculate_magnification ? magnification(position, object_time, record[4], photon, record[2])
+            return calculate_magnification ? magnification(position, object_time, record[4], photon_object, record[2])
                                            : StatusCode::SUCCESS;
         }
         if (fast_trace_only) {
@@ -249,7 +313,7 @@ class View {
             alpha_beta_initial_value[0] = effective_radius * alpha_coefficient;
             alpha_beta_initial_value[1] = effective_radius * beta_coefficient;
         }
-        TraceParameters trace_parameters(metric_, photon_time, r_, r2_, theta_, sin_theta_, cos_theta_, position[1],
+        TraceParameters trace_parameters(metric_, photon_emission_time, r_, r2_, theta_, sin_theta_, cos_theta_, position[1],
                                          sin_theta_object, cos_theta_object, sin_phi_object, cos_phi_object, t_final_,
                                          absolute_accuracy, relative_accuracy);
         GaussNewtonSolver<T, 2, TraceParameters<T>> alpha_beta_solver(traceToPlane, trace_parameters);
@@ -286,12 +350,22 @@ class View {
         if (!trace_parameters.photon_hit_valid_) {
             return StatusCode::NUMERIC_ERROR;
         }
-        photon = trace_parameters.photon_hit_;
-        status = photonInformation(position, object_time, record, photon, photon_time, alpha, beta);
+        photon_object = trace_parameters.photon_hit_;
+        // Recover the received state from the numerical solver's coordinate slopes.
+        T arrival_time;
+        if (int result = metric_.initializePhoton(photon_observer, arrival_time, alpha, beta, r_, r2_, theta_, sin_theta_);
+            result != StatusCode::SUCCESS) {
+            return result;
+        }
+        if (int result = metric_.lagrangianToHamiltonian(photon_observer); result != StatusCode::SUCCESS) {
+            return result;
+        }
+        status = photonInformation(position, object_time, record, photon_object, photon_emission_time, alpha, beta,
+                                   &photon_observer);
         if (status != StatusCode::SUCCESS) {
             return status;
         }
-        return calculate_magnification ? magnification(position, object_time, record[4], photon, record[2])
+        return calculate_magnification ? magnification(position, object_time, record[4], photon_object, record[2])
                                        : StatusCode::SUCCESS;
     }
 
@@ -321,6 +395,9 @@ class View {
             if (!isfinite(value)) {
                 return StatusCode::INVALID_ARGUMENT;
             }
+        }
+        if (!integration_system_) {
+            return StatusCode::NOT_IMPLEMENTED;
         }
         ublas::bounded_vector<T, 8> photon = target_photon;
         if (int status = metric_.normalizeNullGeodesic(photon, abs(target_photon[4])); status != StatusCode::SUCCESS) {
@@ -355,6 +432,7 @@ class View {
             if (time_upper >= propagation_time) {
                 ublas::bounded_vector<T, 8> photon_hit;
                 integration_stepper.calc_state(propagation_time, photon_hit);
+                mapTheta(photon_hit, last_theta);
                 trajectory.push_back({propagation_time, photon_hit});
                 hit_observer = true;
                 break;
@@ -469,14 +547,14 @@ class View {
             }
         }
         params.photon_hit_ = photon;
-        params.photon_time_ = end_time;
+        params.photon_emission_time_ = end_time;
         params.photon_hit_valid_ = true;
         return StatusCode::SUCCESS;
     }
 
     static int traceToPlane(const boost::numeric::ublas::bounded_vector<T, 2> &alpha_beta,
                             boost::numeric::ublas::bounded_vector<T, 2> &delta_apparent_alpha_beta,
-                            TraceParameters<T> &params) {
+                            boost::numeric::ublas::bounded_matrix<T, 2, 2> *, TraceParameters<T> &params) {
         using std::abs, std::cos, std::isfinite, std::sin;
         // [RYT-03] formulas/ryt/ray.py
         T alpha = alpha_beta[0], beta = alpha_beta[1];
@@ -484,6 +562,9 @@ class View {
             return StatusCode::NUMERIC_ERROR;
         }
         params.photon_hit_valid_ = false;
+        if (!params.integration_system_) {
+            return StatusCode::NOT_IMPLEMENTED;
+        }
         T photon_time;
         boost::numeric::ublas::bounded_vector<T, 8> integration_photon;
         if (int status = params.metric_.initializePhoton(integration_photon, photon_time, alpha, beta, params.r_, params.r2_,
@@ -512,10 +593,13 @@ class View {
             } catch (const std::exception &e) {
                 return StatusCode::FAILURE;
             }
-            const boost::numeric::ublas::bounded_vector<T, 8> &photon_state = integration_stepper.current_state();
+            auto photon_state = integration_stepper.current_state();
             if (std::ranges::any_of(photon_state, [](T value) { return !isfinite(value); })) {
                 return StatusCode::NUMERIC_ERROR;
             }
+            // Keep the dense interpolant intact. Each sample starts in the same chart as the step.
+            T sample_theta = photon_last_theta;
+            mapTheta(photon_state, sample_theta);
             if (const T cos_observer_object_photon =
                     (params.x_obj_ - photon_state[1] * sinTheta(photon_state[2]) * cos(photon_state[3])) *
                         params.sin_theta_obs_ +
@@ -527,6 +611,8 @@ class View {
                 while (true) {
                     photon_hit_time = 0.5 * (photon_hit_time_upper_bound + photon_hit_time_lower_bound);
                     integration_stepper.calc_state(photon_hit_time, photon_hit_state);
+                    sample_theta = photon_last_theta;
+                    mapTheta(photon_hit_state, sample_theta);
                     if (photon_hit_time == photon_hit_time_lower_bound || photon_hit_time == photon_hit_time_upper_bound) {
                         break;
                     }
@@ -540,7 +626,7 @@ class View {
                     }
                 }
                 // photon in the same plane with the object
-                params.photon_time_ = photon_hit_time;
+                params.photon_emission_time_ = photon_hit_time;
                 params.photon_hit_ = photon_hit_state;
                 if (int status = params.metric_.hamiltonianToLagrangian(params.photon_hit_); status != StatusCode::SUCCESS) {
                     return status;
@@ -577,23 +663,39 @@ class View {
     // [OBS-01] formulas/obs/obs.py
     int photonInformation(const boost::numeric::ublas::bounded_vector<T, 8> &position, TimeSystem object_time,
                           boost::numeric::ublas::bounded_vector<T, 5> &record,
-                          const boost::numeric::ublas::bounded_vector<T, 8> &photon, T photon_time, T alpha, T beta) const {
+                          const boost::numeric::ublas::bounded_vector<T, 8> &photon, T photon_emission_time, T alpha, T beta,
+                          const boost::numeric::ublas::bounded_vector<T, 8> *photon_observer = nullptr) const {
         using std::isfinite;
-        boost::numeric::ublas::bounded_vector<T, 8> initial_photon;
-        T initial_photon_time;
-        if (int status = initializePhoton(initial_photon, initial_photon_time, alpha, beta); status != StatusCode::SUCCESS) {
-            return status;
+        T observer_photon_energy;
+        if (photon_observer) {
+            if (int status =
+                    photonOnScreen(*photon_observer, alpha, beta, observer_photon_energy, DynamicalSystem::HAMILTONIAN);
+                status != StatusCode::SUCCESS) {
+                return status;
+            }
+        } else {
+            // The post-Newtonian straight-line model retains its coordinate screen.
+            boost::numeric::ublas::bounded_vector<T, 8> initial_photon;
+            T initial_photon_time;
+            if (int status =
+                    metric_.initializePhoton(initial_photon, initial_photon_time, alpha, beta, r_, r2_, theta_, sin_theta_);
+                status != StatusCode::SUCCESS) {
+                return status;
+            }
+            observer_photon_energy = metric_.photonEnergy(position_, initial_photon, TimeSystem::T, TimeSystem::T);
+            if (!isfinite(alpha) || !isfinite(beta) || !isfinite(observer_photon_energy) || observer_photon_energy <= 0.) {
+                return StatusCode::NUMERIC_ERROR;
+            }
         }
-        const T observer_photon_energy = metric_.photonEnergy(position_, initial_photon, TimeSystem::T, TimeSystem::T);
+        // Both endpoints use the same affine scale. Their energy ratio is invariant under rescaling.
         const T emitted_energy = metric_.photonEnergy(position, photon, object_time, TimeSystem::T);
-        if (!isfinite(observer_photon_energy) || observer_photon_energy <= 0. || !isfinite(emitted_energy) ||
-            emitted_energy <= 0.) {
+        if (!isfinite(emitted_energy) || emitted_energy <= 0.) {
             return StatusCode::NUMERIC_ERROR;
         }
         record[0] = alpha * cos_iota_ - beta * sin_iota_;    // alpha
         record[1] = beta * cos_iota_ + alpha * sin_iota_;    // beta
         record[2] = observer_photon_energy / emitted_energy; // Doppler factor g
-        record[3] = photon_time;                             // photon emission coordinate time, with t_obs = r_obs
+        record[3] = photon_emission_time;                    // photon emission coordinate time, with t_obs = r_obs
         record[4] = std::numeric_limits<T>::quiet_NaN();     // magnification is optional
         return StatusCode::SUCCESS;
     }
@@ -619,14 +721,15 @@ class View {
         boost::numeric::odeint::controlled_runge_kutta<
             boost::numeric::odeint::runge_kutta_fehlberg78<ublas::bounded_vector<T, 8>, T>>
             integration_stepper;
-        ublas::bounded_matrix<T, 4, 4> gmunu;         // object local metric tensor
-        ublas::bounded_matrix<T, 4, 4> coordinate;    // object local inertial coordinate frame
+        ublas::bounded_matrix<T, 4, 4> gmunu; // object local metric tensor
+        ublas::bounded_matrix<T, 4, 4> frame, dual_frame;
         ublas::bounded_vector<T, 4> photon_transform; // photon in TimeSystem TAU
         ublas::bounded_vector<T, 4> photon_in_object_frame_cartesian, photon_in_object_frame_spherical;
         metric_.metricTensor(position, gmunu);
-        metric_.localInertialFrame(position, object_time, coordinate);
-        ublas::bounded_matrix<T, 4, 4> coordinate_gmunu =
-            ublas::prod(coordinate, gmunu); // object local inertial coordinate frame
+        if (int status = metric_.localInertialFrame(position, object_time, frame, dual_frame); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        ublas::bounded_matrix<T, 4, 4> coordinate_gmunu = ublas::prod(frame, gmunu);
         std::copy(photon.begin() + 5, photon.end(), photon_transform.begin() + 1);
         photon_transform[0] = 1.;
         photon_in_object_frame_cartesian = ublas::prod(coordinate_gmunu, photon_transform);
@@ -743,6 +846,9 @@ class View {
      */
     int shadow(std::string file_name, const InfraContext &infra_context) const {
         using std::cos, std::sin;
+        if (!integration_system_) {
+            return StatusCode::NOT_IMPLEMENTED;
+        }
         boost::numeric::odeint::controlled_runge_kutta<
             boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>, T>>
             integration_stepper;
@@ -762,7 +868,12 @@ class View {
             const T angle = i * ANGLE_INTERVAL, sin_angle = sin(angle), cos_angle = cos(angle);
             while (rout - rin > boost::math::tools::root_epsilon<T>() * (rin + rout)) {
                 rmid = 0.5 * (rin + rout);
-                initializePhoton(photon, photon_time, rmid * cos_angle, rmid * sin_angle);
+                // Keep the shadow search on the same coordinate screen as the trace solvers.
+                if (int status = metric_.initializePhoton(photon, photon_time, rmid * cos_angle, rmid * sin_angle, r_, r2_,
+                                                          theta_, sin_theta_);
+                    status != StatusCode::SUCCESS) {
+                    return status;
+                }
                 h = -1.;
                 while (photon_time > t_final_) {
                     integration_stepper.try_step(std::cref(integration_system_), photon, photon_time, h);

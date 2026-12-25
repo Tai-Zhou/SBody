@@ -15,12 +15,11 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
 
-#include <boost/math/quadrature/gauss.hpp>
-#include <boost/math/quadrature/tanh_sinh.hpp>
 #include <boost/math/special_functions/ellint_1.hpp>
 #include <boost/math/special_functions/ellint_2.hpp>
 #include <boost/math/special_functions/ellint_3.hpp>
@@ -35,9 +34,11 @@
 #include "math/geometry.hpp"
 #include "math/scalar.hpp"
 #include "math/solver/polynomial.hpp"
+#include "math/solver/system/dogleg.hpp"
 #include "math/solver/system/gauss_newton.hpp"
 #include "math/special_functions.hpp"
 #include "metric/metric.hpp"
+#include "metric/schwarzschild.hpp"
 
 namespace sbody {
 template <typename T>
@@ -50,7 +51,8 @@ class Kerr : public Metric<T> {
     const T sqrt_delta_a2_;
     const T u_plus_1_, u_plus_, u_minus_1_, u_minus_, u_r_;
     static int deltaUMuPhi(const boost::numeric::ublas::bounded_vector<T, 2> &alpha_beta,
-                           boost::numeric::ublas::bounded_vector<T, 2> &delta_u_mu_phi, KerrFastTraceParameters<T> &params) {
+                           boost::numeric::ublas::bounded_vector<T, 2> &delta_u_mu_phi,
+                           boost::numeric::ublas::bounded_matrix<T, 2, 2> *, KerrFastTraceParameters<T> &params) {
         using std::abs, std::cos, std::isfinite, std::sin, std::sqrt;
         // The photon in the observer's frame has the tetrad velocity: [1, r / R, beta / R, -alpha / R], where R = sqrt(r^2
         // + alpha^2 + beta^2).
@@ -130,8 +132,7 @@ class Kerr : public Metric<T> {
         if (params.turning_point_branch_ < 1) {
             const T phi_0 = phi_mu_0 + params.kerr_->u_r_ * ((l * params.kerr_->u_plus_1_ + 2. * (a - l)) * I_u_plus_0 -
                                                              (l * params.kerr_->u_minus_1_ + 2. * (a - l)) * I_u_minus_0);
-            // I_u_4 (p5=-4) enters photon_time, which View::photonInformation stores as the
-            // look-back time used by the GR-delay observation matching.
+            // I_u_4 (p5=-4) enters photon_emission_time, the emission coordinate time used for GR-delay matching.
             params.tau_ = -t_mu - I_u_4_0;
             params.t_ = params.tau_ + params.r_ -
                         2. * params.kerr_->u_r_ *
@@ -148,13 +149,13 @@ class Kerr : public Metric<T> {
                     theta_f = boost::math::constants::two_pi<T>() - theta_f;
                 }
                 delta_u_mu_phi[0] = theta_f - params.theta_obs_obj_;
-                delta_u_mu_phi[1] = phiDifference(phi_f - params.iota_);
+                delta_u_mu_phi[1] = wrapToPi(phi_f - params.iota_);
             } else {
                 rotateSphericalAxisWithIota(params.sin_theta_obs_, params.mu_obs_, params.sin_iota_, params.cos_iota_,
                                             sin_theta_0, mu_f_0, -sin(phi_0), cos(phi_0), theta_f, sin_theta_f, cos_theta_f,
                                             phi_f, sin_phi_f, cos_phi_f);
                 delta_u_mu_phi[0] = cos_theta_f;
-                delta_u_mu_phi[1] = phiDifference(phi_f - params.theta_obs_obj_);
+                delta_u_mu_phi[1] = wrapToPi(phi_f - params.theta_obs_obj_);
             }
             // delta_u_mu_phi(0) = cos_theta_f;
             // if (negative_direction && phi_f > boost::math::constants::pi<T>())
@@ -187,13 +188,13 @@ class Kerr : public Metric<T> {
                 theta_f = boost::math::constants::two_pi<T>() - theta_f;
             }
             delta_theta_1 = theta_f - params.theta_obs_obj_;
-            delta_phi_1 = phiDifference(phi_f - params.iota_);
+            delta_phi_1 = wrapToPi(phi_f - params.iota_);
         } else {
             rotateSphericalAxisWithIota(params.sin_theta_obs_, params.mu_obs_, params.sin_iota_, params.cos_iota_, sin_theta_1,
                                         mu_f_1, -sin(phi_1), cos(phi_1), theta_f, sin_theta_f, cos_theta_f, phi_f, sin_phi_f,
                                         cos_phi_f);
             delta_theta_1 = cos_theta_f;
-            delta_phi_1 = phiDifference(phi_f - params.theta_obs_obj_);
+            delta_phi_1 = wrapToPi(phi_f - params.theta_obs_obj_);
         }
         if (params.turning_point_branch_ < 0) {
             const T angle_diff_0 = power2(delta_u_mu_phi[0]) + power2(delta_u_mu_phi[1]);
@@ -446,16 +447,53 @@ class Kerr : public Metric<T> {
                     I_u_4_0, I_u_4_1);
         return StatusCode::SUCCESS;
     }
+    // Integrate one monotone segment using the factorization of the radial potential.
+    T radialSegmentIntegral(int power, T a5, T b5, T u_lower, T u_upper, const std::array<T, 4> &r_roots, int root_num, T m,
+                            T quadratic1, T quadratic2, bool outer) const {
+        using std::sqrt;
+        if (root_num == 4) {
+            if (outer) {
+                if (r_roots[3] == u_plus_1_) {
+                    // Carlson's first linear factor must be distinct from the horizon pole.
+                    return ellipticIntegral(power, u_lower, u_upper, a5, b5, T{1}, -r_roots[0], T{1}, -r_roots[3], T{1},
+                                            -r_roots[2], T{1}, -r_roots[1]);
+                }
+                const T u4 = 1. / r_roots[3];
+                return sqrt(u4) * ellipticIntegral(power, u_lower, u_upper, a5, b5, u4, T{-1}, T{1}, -r_roots[0], T{1},
+                                                   -r_roots[2], T{1}, -r_roots[1]);
+            }
+            return ellipticIntegral(power, u_lower, u_upper, a5, b5, T{-1}, r_roots[2], T{1}, -r_roots[0], T{-1}, r_roots[3],
+                                    T{1}, -r_roots[1]);
+        }
+        if (root_num == 2) {
+            return ellipticIntegral2Complex(power, u_lower, u_upper, a5, b5, T{1}, -2. * m, quadratic1, T{1}, -r_roots[0], T{1},
+                                            -r_roots[1]);
+        }
+        return ellipticIntegral4Complex(power, u_lower, u_upper, a5, b5, T{1}, -2. * m, quadratic1, T{1}, 2. * m, quadratic2);
+    }
+
+    T radialPathIntegral(int power, T a5, T b5, T u_obs, T u_f, T u_turn, bool turned, const std::array<T, 4> &r_roots,
+                         int root_num, T m, T quadratic1, T quadratic2) const {
+        const bool outer = u_obs <= u_turn;
+        if (turned) {
+            return radialSegmentIntegral(power, a5, b5, u_obs, u_turn, r_roots, root_num, m, quadratic1, quadratic2, outer) +
+                   radialSegmentIntegral(power, a5, b5, u_f, u_turn, r_roots, root_num, m, quadratic1, quadratic2, outer);
+        }
+        return radialSegmentIntegral(power, a5, b5, u_obs, u_f, r_roots, root_num, m, quadratic1, quadratic2, outer);
+    }
+
     /**
      * @brief Invert the radial Mino integral from an initially inward observer ray.
      * @param gamma Nonnegative elapsed Mino time, in the same convention as uIntegral.
-     * @param du Signed du/dgamma, positive up to the outer radial turn.
+     * @param du_dgamma Signed du/dgamma, positive up to the outer radial turn.
+     * @param u_integral_end Endpoint before applying the first-order correction delta_gamma.
      * @param I_u_plus Integral of -1/(1-r_plus*u) over gamma.
      * @param I_u_minus Integral of -1/(1-r_minus*u) over gamma.
-     * @param I_u_2 Integral of 1/u over gamma.
-     * @param I_u_4 Integral of 1/u^2 over gamma.
+     * @param I_double Integral of 1/(1-u)^2 when needed for the azimuth of an extremal Kerr ray, zero otherwise.
      */
-    int uFIntegral(T l, T q2, T u_obs, T gamma, T &u_f, T &du, T &I_u_plus, T &I_u_minus, T &I_u_2, T &I_u_4) const try {
+    int radialInverseIntegral(T l, T q2, T u_obs, T gamma, T &u_f, T &du_dgamma, std::array<T, 4> &r_roots, int &root_num, T &m,
+                              T &quadratic1, T &quadratic2, T &u_turn, T &u_integral_end, T &delta_gamma, T &I_u_plus,
+                              T &I_u_minus, T &I_double) const try {
         using std::abs, std::asin, std::atan2, std::copysign, std::hypot, std::isfinite, std::sqrt;
         if (!isfinite(l) || !isfinite(q2) || !isfinite(gamma) || !isfinite(u_obs)) {
             return StatusCode::NUMERIC_ERROR;
@@ -468,38 +506,43 @@ class Kerr : public Metric<T> {
         if (!isfinite(potential) || potential < -32. * boost::math::tools::epsilon<T>()) {
             return StatusCode::DOMAIN_ERROR;
         }
+        r_roots = {};
+        root_num = 0;
+        m = quadratic1 = quadratic2 = 0.;
+        u_turn = delta_gamma = 0.;
+        I_double = 0.;
+        const bool double_horizon = a2_ == 1. && a_ * l != 2.;
         if (gamma == 0.) {
-            u_f = u_obs;
-            du = squareRoot(potential);
-            I_u_plus = I_u_minus = I_u_2 = I_u_4 = 0.;
+            u_f = u_integral_end = u_obs;
+            du_dgamma = squareRoot(potential);
+            I_u_plus = I_u_minus = 0.;
             return StatusCode::SUCCESS;
         }
         if (c == 0. && d == 0. && e == 0.) {
-            u_f = u_obs + gamma;
+            u_f = u_integral_end = u_obs + gamma;
             if (u_f >= u_plus_) {
                 return StatusCode::FALL_INTO_BLACK_HOLE;
             }
-            du = 1.;
+            du_dgamma = 1.;
             I_u_plus = std::log1p(-gamma / (u_plus_ - u_obs)) / u_plus_1_;
-            I_u_minus = a_ == 0. ? -gamma : std::log1p(-gamma / (u_minus_ - u_obs)) / u_minus_1_;
-            I_u_2 = std::log1p(gamma / u_obs);
-            I_u_4 = gamma / (u_obs * u_f);
+            I_u_minus = a2_ == 1. ? I_u_plus : (a_ == 0. ? -gamma : std::log1p(-gamma / (u_minus_ - u_obs)) / u_minus_1_);
+            if (double_horizon) {
+                I_double = gamma / ((1. - u_obs) * (1. - u_f));
+            }
             return StatusCode::SUCCESS;
         }
         // Use r^4 + c r^2 + d r + e throughout. For a cubic in u, the fourth r root is zero.
-        std::array<T, 4> roots{};
-        int count;
         if (a2_ == 1. && a_ * l == 2. && q2 >= -1.) {
             // P(r) = (r-1)^2 (r^2+2r-q2). Preserve the repeated horizon root exactly.
             const T s = sqrt(1. + q2);
-            roots = {-1. - s, std::min(T{1}, s - 1.), T{1}, std::max(T{1}, s - 1.)};
-            count = 4;
+            r_roots = {-1. - s, std::min(T{1}, s - 1.), T{1}, std::max(T{1}, s - 1.)};
+            root_num = 4;
         } else {
-            count = polySolveQuartic(T{0}, c, d, e, roots.data());
+            root_num = polySolveQuartic(T{0}, c, d, e, r_roots.data());
         }
-        T sn, cn, dn, m = 0., quadratic1 = 0., quadratic2 = 0.;
-        if (count == 4) {
-            const auto [r1, r2, r3, r4] = roots;
+        T sn, cn, dn;
+        if (root_num == 4) {
+            const auto [r1, r2, r3, r4] = r_roots;
             const T scale = sqrt((r3 - r1) * (r4 - r2));
             if (r2 == 1. && r2 == r3 && r3 == r4) {
                 // Triple horizon root: w = 1/(1-u) satisfies w'' = 2.
@@ -507,7 +550,7 @@ class Kerr : public Metric<T> {
                 const T v = sqrt(4. * w - 3.);
                 const T w_f = w + gamma * (v + gamma);
                 u_f = 1. - 1. / w_f;
-                du = (v + 2. * gamma) / power2(w_f);
+                du_dgamma = (v + 2. * gamma) / power2(w_f);
             } else if (!(scale > 0.)) {
                 return StatusCode::DOMAIN_ERROR;
             } else if (r3 == r4) {
@@ -517,7 +560,7 @@ class Kerr : public Metric<T> {
                 const T t = std::tanh(0.5 * scale * gamma) * sign(1. - r4 * u_obs);
                 const T y = b * (x + b * t) / (b + x * t);
                 u_f = (1. - y * y) / (r2 - r1 * y * y);
-                du = abs(1. - r4 * u_f) * sqrt((1. - r1 * u_f) * (1. - r2 * u_f));
+                du_dgamma = abs(1. - r4 * u_f) * sqrt((1. - r1 * u_f) * (1. - r2 * u_f));
             } else {
                 // GEOR cases 1, 2, 7 and 8. Use the Jacobi modulus k, not the complementary parameter.
                 const T k = sqrt(std::min(T{1}, (r4 - r1) * (r3 - r2) / ((r3 - r1) * (r4 - r2))));
@@ -542,15 +585,15 @@ class Kerr : public Metric<T> {
                 sn = boost::math::jacobi_elliptic(k, z, &cn, &dn);
                 const T y = ratio * power2(sn), denominator = b - p * y;
                 u_f = (1. - y) / denominator;
-                du = scale * abs(b - p) * ratio * sn * cn * dn / power2(denominator);
+                du_dgamma = scale * abs(b - p) * ratio * sn * cn * dn / power2(denominator);
             }
-        } else if (count == 2) {
+        } else if (root_num == 2) {
             // One conjugate pair m +/- i n. A single cn inversion covers GEOR cases 3 and 5.
-            const T p = roots[0], b = roots[1];
-            m = -0.5 * (p + b);
-            quadratic1 = p * b == 0. ? c + 4. * power2(m) : e / (p * b);
-            const T n2 = quadratic1 - power2(m);
-            const T A = sqrt(power2(b - m) + n2), B = sqrt(power2(p - m) + n2);
+            const T p = r_roots[0], b = r_roots[1];
+            const T real_part = -0.5 * (p + b);
+            const T modulus2 = p * b == 0. ? c + 4. * power2(real_part) : e / (p * b);
+            const T n2 = modulus2 - power2(real_part);
+            const T A = sqrt(power2(b - real_part) + n2), B = sqrt(power2(p - real_part) + n2);
             const T scale = sqrt(A * B);
             if (!(scale > 0.) || b == p) {
                 return StatusCode::NUMERIC_ERROR;
@@ -570,8 +613,10 @@ class Kerr : public Metric<T> {
             sn = boost::math::jacobi_elliptic(k, z, &cn, &dn);
             const T x = A * (1. - cn), y = B * (1. + cn), denominator = b * y - p * x;
             u_f = (y - x) / denominator;
-            du = 2. * A * B * (b - p) * scale * sn * dn / power2(denominator);
-        } else if (count == 0) {
+            du_dgamma = 2. * A * B * (b - p) * scale * sn * dn / power2(denominator);
+            m = real_part;
+            quadratic1 = modulus2;
+        } else if (root_num == 0) {
             // GEOR case 6. Factor P(r) = ((r-m)^2+n^2)((r+m)^2+s^2) with the cubic resolvent.
             // Solve for x = d/(4m^2) instead of 4m^2. As d tends to zero the two
             // quadratics coincide, and c^2 - 4e = d(2al + d/4) loses precision.
@@ -604,11 +649,11 @@ class Kerr : public Metric<T> {
             const T sin_theta = sn * std::cos(shift) + cn * std::sin(shift);
             const T denominator = m * cos_theta + n * sin_theta;
             u_f = cos_theta / denominator;
-            du = n * scale * dn / power2(denominator);
+            du_dgamma = n * scale * dn / power2(denominator);
         } else {
             return StatusCode::NUMERIC_ERROR;
         }
-        if (!isfinite(u_f) || !isfinite(du)) {
+        if (!isfinite(u_f) || !isfinite(du_dgamma)) {
             return StatusCode::NUMERIC_ERROR;
         }
         if (u_f >= u_plus_) {
@@ -618,55 +663,43 @@ class Kerr : public Metric<T> {
             return StatusCode::DOMAIN_ERROR;
         }
 
-        // Reuse the roots in factors 1 - r_i*u. A root near r = 0 needs no reciprocal.
-        const T turn = count > 0 && roots[count - 1] > u_plus_1_ ? 1. / roots[count - 1] : u_plus_;
-        const bool outer = u_obs <= turn;
-        if (outer && turn < u_plus_) {
-            u_f = std::min(u_f, turn);
+        // Reuse the same integration limits when completing the time integrals after convergence.
+        u_turn = root_num > 0 && r_roots[root_num - 1] > u_plus_1_ ? 1. / r_roots[root_num - 1] : u_plus_;
+        if (u_obs <= u_turn && u_turn < u_plus_) {
+            u_f = std::min(u_f, u_turn);
         }
-        const auto segment = [&](int power, T a5, T b5, T from, T to) {
-            if (count == 4) {
-                if (outer) {
-                    if (roots[3] == u_plus_1_) {
-                        // Carlson's first linear factor must be distinct from the horizon pole.
-                        return ellipticIntegral(power, from, to, a5, b5, T{1}, -roots[0], T{1}, -roots[3], T{1}, -roots[2],
-                                                T{1}, -roots[1]);
-                    }
-                    const T u4 = 1. / roots[3];
-                    return sqrt(u4) * ellipticIntegral(power, from, to, a5, b5, u4, T{-1}, T{1}, -roots[0], T{1}, -roots[2],
-                                                       T{1}, -roots[1]);
-                }
-                return ellipticIntegral(power, from, to, a5, b5, T{-1}, roots[2], T{1}, -roots[0], T{-1}, roots[3], T{1},
-                                        -roots[1]);
-            }
-            if (count == 2) {
-                return ellipticIntegral2Complex(power, from, to, a5, b5, T{1}, -2. * m, quadratic1, T{1}, -roots[0], T{1},
-                                                -roots[1]);
-            }
-            return ellipticIntegral4Complex(power, from, to, a5, b5, T{1}, -2. * m, quadratic1, T{1}, 2. * m, quadratic2);
-        };
-        const auto integral = [&](int power, T a5, T b5) {
-            if (du < 0.) {
-                return segment(power, a5, b5, u_obs, turn) + segment(power, a5, b5, u_f, turn);
-            }
-            return segment(power, a5, b5, u_obs, u_f);
-        };
-        // Correct the phase error of the inverse by one first-order update, including the four integrals.
-        // Near a turn u_f can round to u_turn, so keep the signed Jacobi derivative there.
-        const T delta = gamma - integral(0, T{1}, T{0});
-        if (!isfinite(delta) || abs(delta) > 32. * boost::math::tools::root_epsilon<T>() * std::max(T{1}, gamma)) {
+        u_integral_end = u_f;
+        const bool turned = du_dgamma < 0.;
+        delta_gamma = gamma - radialPathIntegral(0, T{1}, T{0}, u_obs, u_integral_end, u_turn, turned, r_roots, root_num, m,
+                                                 quadratic1, quadratic2);
+        if (!isfinite(delta_gamma) || abs(delta_gamma) > 32. * boost::math::tools::root_epsilon<T>() * std::max(T{1}, gamma)) {
             return StatusCode::NUMERIC_ERROR;
         }
-        I_u_plus = -integral(-2, T{1}, -u_plus_1_) - delta / (1. - u_plus_1_ * u_f);
-        I_u_minus = a_ == 0. ? -gamma : -integral(-2, T{1}, -u_minus_1_) - delta / (1. - u_minus_1_ * u_f);
-        I_u_2 = integral(-2, T{0}, T{1}) + delta / u_f;
-        I_u_4 = integral(-4, T{0}, T{1}) + delta / power2(u_f);
-        if (du * du > boost::math::tools::root_epsilon<T>()) {
-            u_f += du * delta;
-            du = copysign(squareRoot(1. + power2(u_f) * (c + u_f * (d + u_f * e))), du);
+        I_u_plus = -radialPathIntegral(-2, T{1}, -u_plus_1_, u_obs, u_integral_end, u_turn, turned, r_roots, root_num, m,
+                                       quadratic1, quadratic2) -
+                   delta_gamma / (1. - u_plus_1_ * u_f);
+        if (a2_ == 1.) {
+            I_u_minus = I_u_plus;
+        } else {
+            I_u_minus = a_ == 0. ? -gamma
+                                 : -radialPathIntegral(-2, T{1}, -u_minus_1_, u_obs, u_integral_end, u_turn, turned, r_roots,
+                                                       root_num, m, quadratic1, quadratic2) -
+                                       delta_gamma / (1. - u_minus_1_ * u_f);
         }
-        return isfinite(I_u_plus) && isfinite(I_u_minus) && isfinite(I_u_2) && isfinite(I_u_4) ? StatusCode::SUCCESS
-                                                                                               : StatusCode::NUMERIC_ERROR;
+        if (double_horizon) {
+            I_double = radialPathIntegral(-4, T{1}, T{-1}, u_obs, u_integral_end, u_turn, turned, r_roots, root_num, m,
+                                          quadratic1, quadratic2) +
+                       delta_gamma / power2(1. - u_f);
+            if (!isfinite(I_double)) {
+                return StatusCode::NUMERIC_ERROR;
+            }
+        }
+        // Near a turn u_f can round to u_turn, so keep the signed Jacobi derivative there.
+        if (du_dgamma * du_dgamma > boost::math::tools::root_epsilon<T>()) {
+            u_f += du_dgamma * delta_gamma;
+            du_dgamma = copysign(squareRoot(1. + power2(u_f) * (c + u_f * (d + u_f * e))), du_dgamma);
+        }
+        return isfinite(I_u_plus) && isfinite(I_u_minus) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
     } catch (const std::domain_error &) {
         return StatusCode::NUMERIC_ERROR;
     } catch (const std::overflow_error &) {
@@ -854,317 +887,861 @@ class Kerr : public Metric<T> {
         sin_theta_f = squareRoot(delta_M_plus + M_plus * power2(sn));
         return StatusCode::SUCCESS;
     }
-    int fastTraceEquatorial(T r_observer, T r2_observer, T u_observer,
-                            [[maybe_unused]] const boost::numeric::ublas::bounded_vector<T, 8> &object, T u_object,
-                            T g00_object, T g03_object, T g11_object, T g22_object, T g33_object, T &alpha, T &beta,
-                            boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy,
-                            [[maybe_unused]] T relative_accuracy,
-                            [[maybe_unused]] const InfraContext &infra_context) const { // [RYT-08] formulas/ryt/ray.py
-        namespace ublas = boost::numeric::ublas;
-        using std::abs, std::isfinite, std::sqrt;
-
-        const T target_phi = phiDifference(object[3]);
-        // U(u_object) = 0 gives the two impact parameters at which the target radius is
-        // a radial turning point.
-        T impact_parameter_bounds[2];
-        const T u2_object = power2(u_object);
-        if (polySolveQuadratic(u2_object * (T{2.} * u_object - T{1.}), T{-4} * a_ * power3(u_object),
-                               T{1.} + a2_ * u2_object + T{2.} * a2_ * power3(u_object), impact_parameter_bounds) != 2) {
-            return StatusCode::FAILURE;
-        }
-
-        // The two double roots of U(u) are the prograde and retrograde circular photon
-        // orbits. Their impact parameters split the direct and turning branches.
-        T critical_impact_parameters[2];
-        if (abs(a_) < boost::math::tools::root_epsilon<T>()) {
-            critical_impact_parameters[0] = -sqrt(27.);
-            critical_impact_parameters[1] = sqrt(27.);
-        } else {
-            const auto circularImpactParameter = [this](T radius) {
-                return (power2(radius) - a2_ - radius * (power2(radius) - 2. * radius + a2_)) / (a_ * (radius - 1.));
-            };
-            const T retrograde_radius = 2. * (1. + cos(2. * acos(-a_) / 3.));
-            const T prograde_radius = 2. * (1. + cos(2. * acos(a_) / 3.));
-            critical_impact_parameters[0] = circularImpactParameter(retrograde_radius);
-            critical_impact_parameters[1] = circularImpactParameter(prograde_radius);
-        }
-        if (critical_impact_parameters[0] > critical_impact_parameters[1]) {
-            std::swap(critical_impact_parameters[0], critical_impact_parameters[1]);
-        }
-
-        boost::math::quadrature::tanh_sinh<T> quadrature;
-        const T quadrature_tolerance = std::max(absolute_accuracy, T{64} * boost::math::tools::epsilon<T>());
-        const auto evaluateEquatorial = [&](T l, bool turned, T &phi, T &tau, T &time) -> int {
-            const auto radialPotential = [&](T u) {
-                return 1. + (a_ + l) * (a_ - l) * power2(u) + 2. * power2(a_ - l) * power3(u);
-            };
-            if (radialPotential(u_object) < -quadrature_tolerance) {
-                return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
+    // Integrate (a5 + b5*u)^(power/2) / sqrt(1 + c*u^2 + d*u^3) over one radial segment.
+    static T equatorialSegmentIntegral(int power, T a5, T b5, T u_lower, T u_upper, T c, T d,
+                                       const std::array<T, 3> &r_cubic_roots, int root_num, T u_turn) {
+        using std::sqrt;
+        if (d == 0.) {
+            if (a5 == 0.) {
+                return power == -4 ? (u_upper - u_lower) / (u_lower * u_upper) : std::log(u_upper / u_lower);
             }
-            T u_turn = std::numeric_limits<T>::infinity();
-            if (turned) {
-                const T d = 2. * power2(a_ - l);
-                if (d == 0.) {
-                    return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
+            if (power == -4) {
+                return (u_upper - u_lower) / ((1. - u_lower) * (1. - u_upper));
+            }
+            return std::log1p(b5 * (u_upper - u_lower) / (1. + b5 * u_lower)) / b5;
+        }
+        if (root_num == 1) {
+            return ellipticIntegral2Complex(power, u_lower, u_upper, a5, b5, T{1}, r_cubic_roots[0],
+                                            c + power2(r_cubic_roots[0]), T{1}, -r_cubic_roots[0]);
+        }
+        // Carlson's first linear factor must be distinct from the horizon pole.
+        if (a5 * r_cubic_roots[2] == -b5) {
+            return ellipticIntegral(power, u_lower, u_upper, a5, b5, T{1}, -r_cubic_roots[0], T{1}, -r_cubic_roots[2], T{1},
+                                    -r_cubic_roots[1]);
+        }
+        // Use u_turn - u so that the endpoint factor vanishes exactly at the turn.
+        return sqrt(u_turn) * ellipticIntegral(power, u_lower, u_upper, a5, b5, u_turn, T{-1}, T{1}, -r_cubic_roots[0], T{1},
+                                               -r_cubic_roots[1]);
+    }
+
+    // Return the signed azimuth. A nonzero known_u_turn fixes a known tangent endpoint.
+    T equatorialIntegral(T l, bool turned, const KerrFastTraceParameters<T> &params, T &I_u_4, T &photon_emission_time,
+                         T &du_dgamma, bool compute_photon, T known_u_turn = T{0}) const {
+        // Factor U(u) using the roots in r, as in radialInverseIntegral.
+        const T c = (a_ + l) * (a_ - l), d = 2. * power2(a_ - l);
+        std::array<T, 3> r_cubic_roots{};
+        int root_num;
+        if (known_u_turn != 0.) {
+            // At tangency the largest root is known. Divide by (r - r_turn).
+            r_cubic_roots[2] = 1. / known_u_turn;
+            polySolveQuadratic(T{1}, r_cubic_roots[2], -d * known_u_turn, r_cubic_roots.data());
+            root_num = 3;
+        } else {
+            root_num = polySolveCubic(T{0}, c, d, r_cubic_roots.data());
+            if (root_num != 1 && root_num != 3) {
+                throw std::domain_error("Invalid equatorial radial roots");
+            }
+        }
+        const T u_turn =
+            known_u_turn != 0. ? known_u_turn : (root_num == 3 && r_cubic_roots[2] > 0. ? 1. / r_cubic_roots[2] : T{0});
+        if (turned && !(u_turn >= std::max(params.u_obs_, params.u_obj_) && u_turn < 1 / u_plus_1_)) {
+            throw std::domain_error("Inaccessible equatorial turn");
+        }
+
+        // Only the horizon poles are needed during root finding.
+        T I_u_plus = 0., I_u_minus = 0., I_double = 0., I_u_2 = 0.;
+        if (compute_photon) {
+            I_u_4 = 0.;
+        }
+        const T u_upper = turned ? u_turn : params.u_obj_;
+        for (int i = 0; i < (turned ? 2 : 1); ++i) {
+            const T u_lower = i == 0 ? params.u_obs_ : params.u_obj_;
+            I_u_plus -= equatorialSegmentIntegral(-2, 1, -u_plus_1_, u_lower, u_upper, c, d, r_cubic_roots, root_num, u_turn);
+            if (a2_ != 1.) {
+                I_u_minus -=
+                    equatorialSegmentIntegral(-2, 1, -u_minus_1_, u_lower, u_upper, c, d, r_cubic_roots, root_num, u_turn);
+            } else if (a_ * l != 2.) {
+                I_double += equatorialSegmentIntegral(-4, 1, -1, u_lower, u_upper, c, d, r_cubic_roots, root_num, u_turn);
+            }
+            if (compute_photon) {
+                I_u_4 += equatorialSegmentIntegral(-4, 0, 1, u_lower, u_upper, c, d, r_cubic_roots, root_num, u_turn);
+                I_u_2 += equatorialSegmentIntegral(-2, 0, 1, u_lower, u_upper, c, d, r_cubic_roots, root_num, u_turn);
+            }
+        }
+        T delta_phi;
+        if (a2_ == 1.) {
+            delta_phi = -a_ * ((2. - a_ * l) * I_double - 2. * (a_ * l - 1.) * I_u_plus);
+        } else {
+            delta_phi = ((l * u_plus_1_ - 2. * a_) * I_u_minus - (l * u_minus_1_ - 2. * a_) * I_u_plus) / (2. * sqrt_delta_a2_);
+        }
+        if (compute_photon) {
+            const T horizon_time =
+                a2_ == 1.
+                    ? 2. * ((2. - a_ * l) * I_double - a_ * l * I_u_plus)
+                    : -((a_ * (a_ - l) + power2(u_plus_1_)) * I_u_plus - (a_ * (a_ - l) + power2(u_minus_1_)) * I_u_minus) /
+                          sqrt_delta_a2_;
+            photon_emission_time = (params.r_ - I_u_4) - 2. * I_u_2 - horizon_time;
+            const T U = root_num == 3 && d != 0. ? (u_turn - params.u_obj_) / u_turn * (1 - r_cubic_roots[0] * params.u_obj_) *
+                                                       (1 - r_cubic_roots[1] * params.u_obj_)
+                                                 : 1 + params.u_obj_ * params.u_obj_ * (c + params.u_obj_ * d);
+            du_dgamma = (turned ? -1 : 1) * squareRoot(U);
+        }
+        return delta_phi;
+    }
+
+    // Equatorial rays have Q = 0. Use the signed l = L_z/E on both sides of a radial turn.
+    int fastTraceEquatorial(T r_object, T phi_object, bool near_opposition, T tolerance, KerrFastTraceParameters<T> &params,
+                            boost::numeric::ublas::bounded_vector<T, 3> &root) const {
+        using std::abs, std::acos, std::cos, std::isfinite, std::sqrt, std::tanh;
+        const T r_min = std::min(params.r_, r_object);
+        const T delta = (r_min - u_plus_1_) * (r_min - u_minus_1_);
+        const T epsilon = std::numeric_limits<T>::epsilon();
+        const T angle_tolerance = std::max(tolerance * params.u_obj_, T{64} * epsilon);
+        std::array<T, 2> critical_impact, turning_impact, turning_phi;
+        for (int i = 0; i < 2; ++i) {
+            const T direction = i == 0 ? -1. : 1.;
+            const T photon_orbit_radius = 2. * (1. + cos(2. * acos(-direction * a_) / 3.));
+            critical_impact[i] = a_ + direction * photon_orbit_radius * sqrt(photon_orbit_radius);
+            // Below this side's photon orbit there is no exterior turning branch.
+            turning_impact[i] =
+                r_min > photon_orbit_radius ? a_ + power2(r_min) / (a_ + direction * sqrt(delta)) : critical_impact[i];
+        }
+
+        T I_u_4, photon_emission_time, du_dgamma;
+        T reference_phi = 0.;
+        try {
+            // Inside the equatorial static limit even a zero-angular-momentum ray can wind around the hole.
+            if (r_object < 2. && params.u_obj_ > params.u_obs_) {
+                reference_phi = equatorialIntegral(T{0}, false, params, I_u_4, photon_emission_time, du_dgamma, false);
+                if (!isfinite(reference_phi)) {
+                    return StatusCode::NUMERIC_ERROR;
                 }
-                T roots[3];
-                const int root_count = polySolveCubic((a_ + l) * (a_ - l) / d, T{0.}, T{1.} / d, roots);
-                if (root_count < 2) {
-                    return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
-                }
-                for (int index = 0; index < root_count; ++index) {
-                    if (roots[index] > u_object) {
-                        u_turn = std::min(u_turn, roots[index]);
+            }
+            for (int i = 0; i < 2; ++i) {
+                if (turning_impact[i] == critical_impact[i]) {
+                    turning_phi[i] = i == 0 ? std::numeric_limits<T>::infinity() : -std::numeric_limits<T>::infinity();
+                } else {
+                    turning_phi[i] = equatorialIntegral(turning_impact[i], params.u_obj_ < params.u_obs_, params, I_u_4,
+                                                        photon_emission_time, du_dgamma, false, 1. / r_min);
+                    if (!isfinite(turning_phi[i])) {
+                        return StatusCode::NUMERIC_ERROR;
                     }
                 }
-                if (!isfinite(u_turn)) {
-                    return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
-                }
             }
-
-            const auto derivatives = [&](T u) -> std::pair<T, T> {
-                const T r = 1. / u;
-                const T g00 = -(1. - 2. / r);
-                const T g03 = -2. * a_ / r;
-                const T g33 = r * r + a2_ + 2. * a2_ / r;
-                const T determinant = g00 * g33 - power2(g03);
-                const T radial = radialPotential(u);
-                if (!(radial > 0.) || determinant == 0.) {
-                    return {std::numeric_limits<T>::quiet_NaN(), std::numeric_limits<T>::quiet_NaN()};
-                }
-                const T common = determinant * power2(u) * sqrt(radial);
-                return {(g03 + g00 * l) / common, -(g33 + g03 * l) / common};
-            };
-
-            try {
-                if (turned) {
-                    const auto turnedSegment = [&](T u_start, bool time_component) {
-                        const T upper = sqrt(std::max(T{0.}, u_turn - u_start));
-                        return 2. * quadrature.integrate(
-                                        [&](T s) {
-                                            const T u = u_turn - power2(s);
-                                            const T r = 1. / u;
-                                            const T g00 = -(1. - 2. / r);
-                                            const T g03 = -2. * a_ / r;
-                                            const T g33 = r * r + a2_ + 2. * a2_ / r;
-                                            const T determinant = g00 * g33 - power2(g03);
-                                            const T polynomial_scale = 2. * power2(a_ - l);
-                                            const T linear_coefficient = (a_ + l) * (a_ - l) / polynomial_scale + u_turn;
-                                            const T constant_coefficient = -1. / (polynomial_scale * u_turn);
-                                            const T radial_factor =
-                                                -polynomial_scale * (power2(u) + linear_coefficient * u + constant_coefficient);
-                                            const T common = determinant * power2(u) * sqrt(radial_factor);
-                                            return (time_component ? -(g33 + g03 * l) : (g03 + g00 * l)) / common;
-                                        },
-                                        T{0.}, upper, quadrature_tolerance);
-                    };
-                    phi = -(turnedSegment(u_observer, false) + turnedSegment(u_object, false));
-                    const T u_split = std::min(u_object, std::max(u_observer, T{1e-3}));
-                    T outer_time = 0.;
-                    if (u_split > u_observer) {
-                        outer_time = quadrature.integrate(
-                            [&](T r) {
-                                const T u = 1. / r;
-                                const T g00 = -(1. - 2. / r);
-                                const T g03 = -2. * a_ / r;
-                                const T g33 = r * r + a2_ + 2. * a2_ / r;
-                                const T determinant = g00 * g33 - power2(g03);
-                                return -(g33 + g03 * l) / (determinant * sqrt(radialPotential(u)));
-                            },
-                            1. / u_split, r_observer, quadrature_tolerance);
-                    }
-                    time = -(outer_time + turnedSegment(u_split, true) +
-                             (u_split < u_object ? turnedSegment(u_object, true) : T{0.}));
-                } else {
-                    phi = -quadrature.integrate([&](T u) { return derivatives(u).first; }, u_observer, u_object,
-                                                quadrature_tolerance);
-                    time = -quadrature.integrate([&](T u) { return derivatives(u).second; }, u_observer, u_object,
-                                                 quadrature_tolerance);
-                }
-            } catch (const std::exception &) {
-                return StatusCode::NUMERIC_ERROR;
-            }
-            tau = 0.;
-            return isfinite(phi) && isfinite(time) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
-        };
-
-        const T branch_epsilon =
-            1e-5 * std::max(T{1.}, std::max(abs(impact_parameter_bounds[0]), abs(impact_parameter_bounds[1])));
-        const T direct_lower = impact_parameter_bounds[0] + branch_epsilon;
-        const T direct_upper = impact_parameter_bounds[1] - branch_epsilon;
-
-        const auto locateRoot = [&](T lower, T upper, bool turned, T &root) {
-            if (!(lower < upper)) {
-                return false;
-            }
-            T phi_lower, phi_upper, unused_tau, unused_time;
-            int lower_status = StatusCode::NUMERIC_ERROR, upper_status = StatusCode::NUMERIC_ERROR;
-            for (int attempt = 0; attempt < 16 && (lower_status != StatusCode::SUCCESS || upper_status != StatusCode::SUCCESS);
-                 ++attempt) {
-                if (lower_status != StatusCode::SUCCESS) {
-                    lower_status = evaluateEquatorial(lower, turned, phi_lower, unused_tau, unused_time);
-                }
-                if (upper_status != StatusCode::SUCCESS) {
-                    upper_status = evaluateEquatorial(upper, turned, phi_upper, unused_tau, unused_time);
-                }
-                if (lower_status != StatusCode::SUCCESS) {
-                    lower = 0.5 * (lower + upper);
-                }
-                if (upper_status != StatusCode::SUCCESS) {
-                    upper = 0.5 * (lower + upper);
-                }
-            }
-            if (lower_status != StatusCode::SUCCESS || upper_status != StatusCode::SUCCESS || !(lower < upper)) {
-                return false;
-            }
-            if (target_phi < std::min(phi_lower, phi_upper) || target_phi > std::max(phi_lower, phi_upper)) {
-                return false;
-            }
-            const bool increasing = phi_upper > phi_lower;
-            for (int iteration = 0; iteration < 128; ++iteration) {
-                const T middle = 0.5 * (lower + upper);
-                T phi, tau, time;
-                if (evaluateEquatorial(middle, turned, phi, tau, time) != StatusCode::SUCCESS) {
-                    return false;
-                }
-                if ((phi < target_phi) == increasing) {
-                    lower = middle;
-                } else {
-                    upper = middle;
-                }
-            }
-            root = 0.5 * (lower + upper);
-            return true;
-        };
-
-        bool turned;
-        T l_final;
-        if (target_phi >= 0.) {
-            turned = false;
-            if (!locateRoot(direct_lower, T{0.}, false, l_final)) {
-                turned = true;
-                if (!locateRoot(direct_lower, critical_impact_parameters[0] - branch_epsilon, true, l_final)) {
-                    return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
-                }
-            }
-        } else {
-            turned = false;
-            if (!locateRoot(T{0.}, direct_upper, false, l_final)) {
-                turned = true;
-                if (!locateRoot(critical_impact_parameters[1] + branch_epsilon, direct_upper, true, l_final)) {
-                    return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
-                }
-            }
-        }
-        if (!isfinite(l_final)) {
-            return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
-        }
-
-        T phi_final, tau_final, time_final;
-        if (int final_status = evaluateEquatorial(l_final, turned, phi_final, tau_final, time_final);
-            final_status != StatusCode::SUCCESS) {
-            return final_status;
-        }
-        if (abs(phi_final - target_phi) > 1e3 * boost::math::tools::root_epsilon<T>()) {
-            return StatusCode::FAILURE;
-        }
-
-        // At finite observer radius, alpha = -l is only the distant-observer
-        // limit. Invert the screen-coordinate relation through the same
-        // initialization used by the numerical geodesic path.
-        const auto impactParameterAtScreenCoordinate = [&](T screen_alpha) {
-            ublas::bounded_vector<T, 8> trial_photon;
-            T trial_photon_time;
-            this->initializePhoton(trial_photon, trial_photon_time, screen_alpha, 0., r_observer, r2_observer,
-                                   boost::math::constants::half_pi<T>(), 1.);
-            return angularMomentum(trial_photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN) /
-                   energy(trial_photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN);
-        };
-        T alpha_lower = std::min(T{0.}, -l_final) - std::max(T{1.}, abs(l_final));
-        T alpha_upper = std::max(T{0.}, -l_final) + std::max(T{1.}, abs(l_final));
-        const T alpha_step = alpha_upper - alpha_lower;
-        while (impactParameterAtScreenCoordinate(alpha_lower) < l_final) {
-            alpha_lower -= alpha_step;
-        }
-        while (impactParameterAtScreenCoordinate(alpha_upper) > l_final) {
-            alpha_upper += alpha_step;
-        }
-        boost::uintmax_t max_iteration = 128;
-        const auto alpha_bracket = boost::math::tools::toms748_solve(
-            [&](T screen_alpha) { return impactParameterAtScreenCoordinate(screen_alpha) - l_final; }, alpha_lower, alpha_upper,
-            boost::math::tools::eps_tolerance<T>(), max_iteration);
-        alpha = 0.5 * (alpha_bracket.first + alpha_bracket.second);
-        beta = 0.;
-        ublas::bounded_vector<T, 8> initial_photon;
-        T initial_photon_time;
-        if (int initialization_status = this->initializePhoton(initial_photon, initial_photon_time, alpha, beta, r_observer,
-                                                               r2_observer, boost::math::constants::half_pi<T>(), 1.);
-            initialization_status != StatusCode::SUCCESS) {
-            return initialization_status;
-        }
-        const T energy_ray = energy(initial_photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN);
-        const T angular_momentum_ray = angularMomentum(initial_photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN);
-        const T carter_constant_ray = carterConstant(initial_photon, 0., TimeSystem::T, DynamicalSystem::LAGRANGIAN);
-        if (abs(carter_constant_ray) > 64. * boost::math::tools::root_epsilon<T>() * power2(energy_ray)) {
+        } catch (const std::exception &) {
             return StatusCode::NUMERIC_ERROR;
         }
-        photon[0] = tau_final; // not important
-        photon[1] = object[1];
-        photon[2] = object[2];
-        photon[3] = object[3];
-        photon[4] =
-            (power2(g03_object) - g00_object * g33_object) / (energy_ray * g33_object + angular_momentum_ray * g03_object);
-        photon[6] = 0.;
-        photon[7] = -(g00_object * angular_momentum_ray + g03_object * energy_ray) /
-                    (g03_object * angular_momentum_ray + g33_object * energy_ray);
-        photon[5] = (turned ? -1. : 1.) * squareRoot(-(g00_object + g22_object * power2(photon[6]) +
-                                                       2. * g03_object * photon[7] + g33_object * power2(photon[7])) /
-                                                     g11_object); // solved by normalization
-        photon_time = r_observer + time_final;
+
+        const T offset = wrapToPi(phi_object - reference_phi);
+        const T delta_phi = reference_phi + offset;
+        const T opposite = delta_phi - std::copysign(boost::math::constants::two_pi<T>(), offset);
+        const int direction_num = near_opposition || reference_phi != 0. ? 2 : 1;
+        T latest_emission_time = -std::numeric_limits<T>::infinity();
+        int status = StatusCode::FAILURE;
+        for (int i = 0; i < direction_num; ++i) {
+            const T target = i == 0 ? delta_phi : opposite;
+            const int turn_side = target > turning_phi[0] ? 0 : (target < turning_phi[1] ? 1 : -1);
+            const bool turned = turn_side >= 0;
+            // Just outside a photon orbit, the tangent impact can still round to the critical value.
+            const bool use_tanh = turned || turning_impact[0] == critical_impact[0] || turning_impact[1] == critical_impact[1];
+            if (!turned && params.u_obj_ < params.u_obs_) {
+                status = StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
+                continue;
+            }
+            std::array<T, 2> impact_bounds = turning_impact;
+            std::array<T, 2> endpoint_residuals{turning_phi[0] - target, turning_phi[1] - target};
+            if (turned) {
+                // The critical endpoint lies opposite the tangent endpoint of the same branch.
+                impact_bounds[1 - turn_side] = critical_impact[turn_side];
+                endpoint_residuals[1 - turn_side] =
+                    turn_side == 0 ? std::numeric_limits<T>::infinity() : -std::numeric_limits<T>::infinity();
+            }
+            T l, phi_residual;
+            try {
+                if (abs(endpoint_residuals[0]) <= angle_tolerance || abs(endpoint_residuals[1]) <= angle_tolerance) {
+                    l = impact_bounds[abs(endpoint_residuals[0]) < abs(endpoint_residuals[1]) ? 0 : 1];
+                } else {
+                    if (use_tanh) {
+                        endpoint_residuals[0] = tanh(endpoint_residuals[0]);
+                        endpoint_residuals[1] = tanh(endpoint_residuals[1]);
+                    }
+                    boost::uintmax_t max_iteration = 64;
+                    const auto impact_root = boost::math::tools::toms748_solve(
+                        [&](T l) {
+                            if (l == impact_bounds[0]) {
+                                return endpoint_residuals[0];
+                            }
+                            if (l == impact_bounds[1]) {
+                                return endpoint_residuals[1];
+                            }
+                            const T value =
+                                equatorialIntegral(l, turned, params, I_u_4, photon_emission_time, du_dgamma, false) - target;
+                            if (!isfinite(value)) {
+                                throw std::domain_error("Non-finite equatorial azimuth");
+                            }
+                            return use_tanh ? tanh(value) : value;
+                        },
+                        impact_bounds[0], impact_bounds[1], endpoint_residuals[0], endpoint_residuals[1],
+                        boost::math::tools::eps_tolerance<T>(), max_iteration);
+                    l = std::midpoint(impact_root.first, impact_root.second);
+                }
+                const bool near_turning_point =
+                    (l == turning_impact[0] && l != critical_impact[0]) || (l == turning_impact[1] && l != critical_impact[1]);
+                phi_residual = equatorialIntegral(l, turned, params, I_u_4, photon_emission_time, du_dgamma, true,
+                                                  near_turning_point ? 1. / r_min : T{0}) -
+                               target;
+            } catch (const std::exception &) {
+                status = StatusCode::NUMERIC_ERROR;
+                continue;
+            }
+            // Near a turning point, l -> delta_phi loses half the significant digits. Use dphi/dgamma
+            // to correct the short final segment, including its time and signed radial velocity.
+            const T delta_obj = (1 - u_plus_1_ * params.u_obj_) * (1 - u_minus_1_ * params.u_obj_);
+            if (!isfinite(phi_residual) || abs(phi_residual) > std::max(angle_tolerance, 8 * sqrt(epsilon))) {
+                status = StatusCode::NUMERIC_ERROR;
+                continue;
+            }
+            if (abs(du_dgamma) < sqrt(sqrt(epsilon))) {
+                const T delta_gamma = phi_residual * delta_obj / (l + 2 * params.u_obj_ * (a_ - l));
+                I_u_4 += delta_gamma / power2(params.u_obj_);
+                photon_emission_time -=
+                    delta_gamma * (1 / power2(params.u_obj_) + a2_ + 2 * params.u_obj_ * a_ * (a_ - l)) / delta_obj;
+                du_dgamma += delta_gamma * params.u_obj_ * (a2_ - l * l + 3 * params.u_obj_ * power2(a_ - l));
+            }
+            if (!isfinite(I_u_4) || !isfinite(photon_emission_time) || !isfinite(du_dgamma) || !(delta_obj > 0.)) {
+                status = StatusCode::NUMERIC_ERROR;
+                continue;
+            }
+            if (photon_emission_time > latest_emission_time) {
+                latest_emission_time = photon_emission_time;
+                root.clear();
+                root[0] = -l;
+                auto &photon_hit = params.photon_hit_;
+                photon_hit.clear();
+                photon_hit[0] = -I_u_4;
+                photon_hit[1] = r_object;
+                photon_hit[2] = boost::math::constants::half_pi<T>();
+                photon_hit[3] = phi_object;
+                photon_hit[5] = du_dgamma / delta_obj;
+                photon_hit[7] = l;
+            }
+        }
+        if (!isfinite(latest_emission_time)) {
+            return status;
+        }
+        params.t_ = latest_emission_time;
+        params.photon_hit_valid_ = true;
         return StatusCode::SUCCESS;
     }
-    int fastTracePolar(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
-                       const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
-                       boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy,
-                       [[maybe_unused]] T relative_accuracy, [[maybe_unused]] const InfraContext &infra_context) const {
-
-        return StatusCode::NOT_IMPLEMENTED;
-    }
-
-  private:
-    // Laurent coefficients of h^2 wp(h) for x'^2 = f0 + c x^2 + d x^3 + e x^4.
-    // DLMF 23.9.2-5. Both separated equations have this form.
-    static std::array<T, 11> minoCoefficients(T f0, T c, T d, T e) {
-        std::array<T, 11> coefficients{};
-        coefficients[0] = 1.;
-        coefficients[2] = (e * f0 + power2(c) / 12.) / 20.;
-        coefficients[3] = (e * c * f0 / 6. - power3(c) / 216. - power2(d) * f0 / 16.) / 28.;
-        for (std::size_t n = 4; n < coefficients.size(); ++n) {
-            for (std::size_t i = 2; i <= n - 2; ++i) {
-                coefficients[n] += coefficients[i] * coefficients[n - i];
+    // At either pole L_z = 0. With b^2 = q2 + a^2, R = (r^2 + a^2)^2 - b^2 Delta.
+    T axialRadialIntegral(T b, T u_obs, T u_obj, bool turned, T &I_u_plus, T &I_u_minus, T &I_u_2, T &I_u_4, T &I_double,
+                          T &du_dgamma, bool compute_photon, T known_u_turn = T{0}) const {
+        using std::sqrt;
+        const T b2 = power2(b), c = 2. * a2_ - b2, d = 2. * b2, e = a2_ * (a2_ - b2);
+        std::array<T, 4> r_roots{};
+        int root_num;
+        if (known_u_turn != 0.) {
+            // Remove the known largest root so the endpoint factor vanishes exactly.
+            const T r_turn = 1. / known_u_turn;
+            root_num = polySolveCubic(r_turn, c + power2(r_turn), -e * known_u_turn, r_roots.data()) + 1;
+            if (root_num != 4) {
+                throw std::domain_error("Invalid polar tangent roots");
             }
-            coefficients[n] *= T{3} / ((n - 3) * (2 * n + 1));
+            r_roots[3] = r_turn;
+        } else {
+            root_num = polySolveQuartic(T{0}, c, d, e, r_roots.data());
         }
-        return coefficients;
+        T m = 0., quadratic1 = 0., quadratic2 = 0.;
+        if (root_num == 2) {
+            m = -0.5 * (r_roots[0] + r_roots[1]);
+            const T product = r_roots[0] * r_roots[1];
+            quadratic1 = product == 0. ? c + 4. * power2(m) : e / product;
+        } else if (root_num == 0) {
+            // Same resolvent x = d/(4m^2) as in radialInverseIntegral, specialized to l = 0.
+            std::array<T, 3> x_roots;
+            const int n = polySolveCubic(-0.25 * d, -2. * c, -d, x_roots.data());
+            if (!n || !(x_roots[n - 1] > 0.)) {
+                throw std::domain_error("Invalid polar radial factors");
+            }
+            const T x = x_roots[n - 1];
+            m = 0.5 * sqrt(d / x);
+            quadratic1 = 0.5 * (c + sqrt(d * x)) + 2. * m * m;
+            quadratic2 = e / quadratic1;
+        } else if (root_num != 4) {
+            throw std::domain_error("Invalid polar radial roots");
+        }
+        const T u_turn =
+            known_u_turn != 0. ? known_u_turn : (root_num == 4 && r_roots[3] > u_plus_1_ ? 1. / r_roots[3] : u_plus_);
+        if (turned && !(u_turn >= std::max(u_obs, u_obj) && u_turn < u_plus_)) {
+            throw std::domain_error("Inaccessible polar turn");
+        }
+        const T gamma =
+            radialPathIntegral(0, 1., 0., u_obs, u_obj, u_turn, turned, r_roots, root_num, m, quadratic1, quadratic2);
+        if (compute_photon) {
+            I_u_plus = -radialPathIntegral(-2, 1., -u_plus_1_, u_obs, u_obj, u_turn, turned, r_roots, root_num, m, quadratic1,
+                                           quadratic2);
+            if (a2_ == 1.) {
+                I_u_minus = I_u_plus;
+                I_double =
+                    radialPathIntegral(-4, 1., -1., u_obs, u_obj, u_turn, turned, r_roots, root_num, m, quadratic1, quadratic2);
+            } else {
+                I_u_minus = -radialPathIntegral(-2, 1., -u_minus_1_, u_obs, u_obj, u_turn, turned, r_roots, root_num, m,
+                                                quadratic1, quadratic2);
+                I_double = 0.;
+            }
+            I_u_2 = radialPathIntegral(-2, 0., 1., u_obs, u_obj, u_turn, turned, r_roots, root_num, m, quadratic1, quadratic2);
+            I_u_4 = radialPathIntegral(-4, 0., 1., u_obs, u_obj, u_turn, turned, r_roots, root_num, m, quadratic1, quadratic2);
+            // Use the same endpoint factor as radialSegmentIntegral near a radial turn.
+            const T U = root_num == 4 && u_turn < u_plus_ ? (u_turn - u_obj) / u_turn * (1. - r_roots[0] * u_obj) *
+                                                                (1. - r_roots[1] * u_obj) * (1. - r_roots[2] * u_obj)
+                                                          : 1. + power2(u_obj) * (c + u_obj * (d + u_obj * e));
+            du_dgamma = (turned ? -1. : 1.) * squareRoot(U);
+        }
+        return gamma;
     }
 
-    // Biermann-Weierstrass inversion and its derivative, starting with signed velocity v.
-    // See Cieslik et al., arXiv:2305.07771, Eq. (28). Scaling removes the pole at h = 0.
-    static std::pair<T, T> minoStep(T x, T v, T h, T c, T d, T e, const std::array<T, 11> &coefficients) {
-        const T h2 = h * h, h4 = h2 * h2;
-        T wp = 0., wp_prime = 0.;
-        for (std::size_t n = coefficients.size() - 1; n >= 2; --n) {
-            wp = wp * h2 + coefficients[n];
-            wp_prime = wp_prime * h2 + (2 * n - 2) * coefficients[n];
+    // Integrate from a pole to the first encounter with the requested colatitude.
+    T axialPolarIntegral(T b, T separation, T &t_mu, bool compute_photon) const {
+        using boost::math::ellint_1, boost::math::ellint_2;
+        using std::abs, std::asin, std::asinh, std::sin, std::tan;
+        const T spin = abs(a_);
+        if (b > spin) {
+            const T k = spin / b;
+            const bool antipodal = separation == boost::math::constants::pi<T>();
+            const T gamma = (antipodal ? 2. * ellint_1(k) : ellint_1(k, separation)) / b;
+            if (compute_photon) {
+                t_mu = b * (antipodal ? 2. * ellint_2(k) : ellint_2(k, separation)) - (b - spin) * (b + spin) * gamma;
+            }
+            return gamma;
         }
-        wp = 1. + h4 * wp;
-        wp_prime = -2. + h4 * wp_prime;
-        const T wp_second = 6. * power2(wp) - 10. * coefficients[2] * h4;
-        const T half_f_prime = x * (c + x * (1.5 * d + 2. * e * x));
-        const T w = wp - h2 * (c / 12. + x * (0.25 * d + 0.5 * e * x));
-        const T denominator = 2. * power2(w) - 0.5 * power2(v) * e * h4;
-        const T slope = (-v * wp_prime + h * (half_f_prime * w + power2(v) * h2 * (0.25 * d + e * x))) / denominator;
-        return {x + h * slope, (-v * wp_second + (h * half_f_prime - 4. * w * slope) * wp_prime) / denominator};
+        if (separation >= boost::math::constants::half_pi<T>()) {
+            return std::numeric_limits<T>::infinity();
+        }
+        if (b == spin) {
+            if (compute_photon) {
+                t_mu = spin * sin(separation);
+            }
+            return asinh(tan(separation)) / spin;
+        }
+        // Reciprocal modulus transformation for motion confined to one hemisphere.
+        const T k = b / spin, psi = asin(std::min(T{1}, spin * sin(separation) / b));
+        if (compute_photon) {
+            t_mu = spin * ellint_2(k, psi);
+        }
+        return ellint_1(k, psi) / spin;
+    }
+
+    int fastTraceAxial(T r_observer, T theta_observer, T r_object, T theta_object, T phi_object,
+                       const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
+                       boost::numeric::ublas::bounded_vector<T, 8> &photon_object,
+                       boost::numeric::ublas::bounded_vector<T, 8> &photon_observer, T &photon_emission_time,
+                       T absolute_accuracy, T relative_accuracy) const try {
+        using std::abs, std::cos, std::isfinite, std::log1p, std::sin, std::sqrt, std::tanh;
+        const int observer_pole = poleSign(theta_observer), object_pole = poleSign(theta_object);
+        const T pi = boost::math::constants::pi<T>(), half_pi = boost::math::constants::half_pi<T>();
+        const T u_obs = 1. / r_observer, u_obj = 1. / r_object;
+        const T sin_obs = observer_pole ? T{0} : sinTheta(theta_observer);
+        const T sin_obj = object_pole ? T{0} : sinTheta(theta_object);
+        const T delta_obs = (1. - u_plus_1_ * u_obs) * (1. - u_minus_1_ * u_obs);
+        const T delta_obj = (1. - u_plus_1_ * u_obj) * (1. - u_minus_1_ * u_obj);
+        T b = 0., dragging_angle = 0., sigma_integral, du_dgamma;
+        if (observer_pole == object_pole) {
+            // Along the axis b = 0. Integrate dt/dr = 1 + 2r/Delta, cancelling the observer radius analytically.
+            if (!(r_observer > r_object)) {
+                return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
+            }
+            sigma_integral = r_observer - r_object;
+            du_dgamma = 1. + a2_ * power2(u_obj);
+            const T radial_difference = sigma_integral / ((r_object - u_plus_1_) * (r_observer - u_minus_1_));
+            const T pole_term =
+                a2_ == 1. ? 2. * radial_difference : log1p(2. * sqrt_delta_a2_ * radial_difference) / sqrt_delta_a2_;
+            photon_emission_time = r_object - log1p(sigma_integral / (r_object - u_plus_1_)) -
+                                   log1p(sigma_integral / (r_object - u_minus_1_)) - pole_term;
+        } else {
+            const T separation = abs(thetaDifference(theta_observer, theta_object));
+            const T r_min = std::min(r_observer, r_object);
+            // The outer stationary point of b(r) = (r^2 + a^2)/sqrt(Delta) is the polar photon orbit.
+            std::array<T, 3> orbit_roots;
+            const int root_num = polySolveCubic(T{-3}, a2_, a2_, orbit_roots.data());
+            if (root_num == 0) {
+                return StatusCode::NUMERIC_ERROR;
+            }
+            const T r_ph = orbit_roots[root_num - 1];
+            const T b_critical = (power2(r_ph) + a2_) / sqrt(getDelta(r_ph));
+            const T b_turn = r_min > r_ph ? (power2(r_min) + a2_) / sqrt(getDelta(r_min)) : b_critical;
+            const bool has_turning_point = b_turn > b_critical;
+            const T b_min = separation < half_pi ? abs(a_) * sin(separation) : abs(a_);
+            T I_u_plus, I_u_minus, I_u_2, I_u_4, I_double, t_mu;
+            T tangent_residual = std::numeric_limits<T>::infinity();
+            if (has_turning_point) {
+                const T I_u = axialRadialIntegral(b_turn, u_obs, u_obj, r_object > r_observer, I_u_plus, I_u_minus, I_u_2,
+                                                  I_u_4, I_double, du_dgamma, false, 1. / r_min);
+                tangent_residual = b_turn * (I_u - axialPolarIntegral(b_turn, separation, t_mu, false));
+                if (!isfinite(tangent_residual)) {
+                    return StatusCode::NUMERIC_ERROR;
+                }
+            }
+            if (r_object > r_observer && tangent_residual > 0.) {
+                return StatusCode::NO_INTERSECTION_WITH_TARGET_SURFACE;
+            }
+            const bool turned = tangent_residual < 0.;
+            const bool use_tanh = turned || !has_turning_point || separation >= half_pi;
+            const T lower_bound = turned ? b_critical : b_min;
+            const T upper_value = use_tanh ? tanh(tangent_residual) : tangent_residual;
+            // The critical radial endpoint and the equator-crossing polar endpoint have infinite Mino time.
+            const auto residual = [&](T impact) {
+                if (impact == b_turn) {
+                    return upper_value;
+                }
+                if (turned && impact == b_critical) {
+                    return T{1};
+                }
+                if (impact == abs(a_) && separation >= half_pi) {
+                    return T{-1};
+                }
+                const T I_u = axialRadialIntegral(impact, u_obs, u_obj, turned, I_u_plus, I_u_minus, I_u_2, I_u_4, I_double,
+                                                  du_dgamma, false);
+                const T I_mu = axialPolarIntegral(impact, separation, t_mu, false);
+                const T value = impact * (I_u - I_mu);
+                if (!isfinite(value)) {
+                    throw std::domain_error("Non-finite polar residual");
+                }
+                return use_tanh ? tanh(value) : value;
+            };
+            const T lower_value = residual(lower_bound);
+            // Use the same impact-parameter iteration budget as the equatorial solver.
+            constexpr boost::uintmax_t MAX_ITERATIONS = 64;
+            boost::uintmax_t max_iteration = MAX_ITERATIONS;
+            auto tolerance = boost::math::tools::eps_tolerance<T>();
+            const auto bracket = boost::math::tools::toms748_solve(residual, lower_bound, b_turn, lower_value, upper_value,
+                                                                   tolerance, max_iteration);
+            if (!tolerance(bracket.first, bracket.second)) {
+                return StatusCode::MAX_ITERATIONS_EXCEEDED;
+            }
+            b = std::midpoint(bracket.first, bracket.second);
+            const T I_u = axialRadialIntegral(b, u_obs, u_obj, turned, I_u_plus, I_u_minus, I_u_2, I_u_4, I_double, du_dgamma,
+                                              true, b == b_turn ? 1. / r_min : T{0});
+            const T I_mu = axialPolarIntegral(b, separation, t_mu, true);
+            const T delta_gamma = I_mu - I_u;
+            const T angle_tolerance = std::max(absolute_accuracy * u_obj, relative_accuracy);
+            // As at equatorial tangency the impact loses half its significant digits.
+            constexpr T TURN_ERROR_FACTOR = 8.;
+            const T root_epsilon = boost::math::tools::root_epsilon<T>();
+            if (!isfinite(delta_gamma) || b * abs(delta_gamma) > std::max(angle_tolerance, TURN_ERROR_FACTOR * root_epsilon)) {
+                return StatusCode::NUMERIC_ERROR;
+            }
+            const T P = 1. + a2_ * power2(u_obj);
+            const T horizon_time =
+                a2_ == 1. ? 4. * I_double : 2. * (u_minus_1_ * I_u_minus - u_plus_1_ * I_u_plus) / sqrt_delta_a2_;
+            dragging_angle = a2_ == 1. ? 2. * a_ * (I_double + I_u_plus) : a_ * (I_u_minus - I_u_plus) / sqrt_delta_a2_;
+            sigma_integral = I_u_4 + t_mu;
+            photon_emission_time = (r_observer - I_u_4) - t_mu - 2. * I_u_2 - horizon_time;
+            if (power2(du_dgamma) < root_epsilon) {
+                // Only the radial integrals need the missing segment. The polar integral already ends at the source.
+                sigma_integral += delta_gamma / power2(u_obj);
+                photon_emission_time -= delta_gamma * (1. / power2(u_obj) + 2. / u_obj + 4. / delta_obj);
+                dragging_angle += delta_gamma * 2. * a_ * u_obj / delta_obj;
+                du_dgamma += delta_gamma * u_obj * (2. * a2_ * P - power2(b) * (1. - 3. * u_obj + 2. * a2_ * power2(u_obj)));
+            }
+        }
+
+        // The forward polar momentum has a fixed sign between the two endpoints.
+        const int direction = observer_pole ? -observer_pole : object_pole;
+        const T p_theta_obs = direction * squareRoot(power2(b) - power2(a_ * sin_obs));
+        T p_theta_obj = direction * squareRoot(power2(b) - power2(a_ * sin_obj));
+        T phi_obs = 0., phi_obj = phi_object;
+        if (observer_pole && b != 0.) {
+            phi_obs = phi_object + dragging_angle;
+            if (object_pole) {
+                // Select the ring ray along the emitter's transverse motion, as in Schwarzschild.
+                if (!isfinite(object[6])) {
+                    return StatusCode::NUMERIC_ERROR;
+                }
+                p_theta_obj = object[6] < 0. ? -b : b;
+                if (p_theta_obj * direction < 0.) {
+                    phi_obs += pi;
+                }
+            }
+            phi_obs = wrapToPi(phi_obs);
+        } else if (object_pole && !observer_pole) {
+            phi_obj = wrapToPi(-dragging_angle);
+        }
+
+        const T P_obs = 1. + a2_ * power2(u_obs);
+        const T radial_obs = power2(P_obs) - power2(b * u_obs) * delta_obs;
+        if (!(radial_obs > 0.)) {
+            return StatusCode::DOMAIN_ERROR;
+        }
+        const T du_obs = sqrt(radial_obs);
+        const T scale =
+            (power2(P_obs) / delta_obs - power2(a_ * u_obs * sin_obs)) / (1. + a2_ * power2(u_obs * cosTheta(theta_observer)));
+        alpha = observer_pole ? b * sin(phi_obs) / du_obs : -2. * a_ * u_obs * sin_obs / (delta_obs * du_obs);
+        beta = p_theta_obs * cos(phi_obs) / du_obs;
+
+        photon_observer.clear();
+        photon_observer[1] = r_observer;
+        photon_observer[2] = mapTheta(theta_observer);
+        photon_observer[3] = phi_obs;
+        photon_observer[4] = (scale - 1.) / scale;
+        photon_observer[5] = du_obs / (delta_obs * scale);
+        photon_observer[6] = p_theta_obs / scale;
+
+        photon_object.clear();
+        photon_object[0] = -sigma_integral * scale;
+        photon_object[1] = r_object;
+        photon_object[2] = theta_object;
+        photon_object[3] = phi_obj;
+        photon_object[5] = du_dgamma / delta_obj;
+        photon_object[6] = p_theta_obj;
+        if (int status = hamiltonianToLagrangian(photon_object); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        photon_object[4] *= scale;
+        if (!(scale > 0.) || !isfinite(alpha) || !isfinite(beta) || !isfinite(photon_emission_time) ||
+            !std::ranges::all_of(photon_object, boost::math::isfinite<T>) ||
+            !std::ranges::all_of(photon_observer, boost::math::isfinite<T>)) {
+            return StatusCode::NUMERIC_ERROR;
+        }
+        return StatusCode::SUCCESS;
+    } catch (const std::exception &) {
+        return StatusCode::NUMERIC_ERROR;
+    }
+
+    using Vector = boost::numeric::ublas::bounded_vector<T, 3>;
+    using Matrix = boost::numeric::ublas::bounded_matrix<T, 3, 3>;
+
+    // The polar angle psi is measured about (X_center, 0) in normalized momentum coordinates.
+    static Vector oppositionToXYGamma(const Vector &rho_gamma_psi, T X_center) {
+        using std::cos, std::sin;
+        Vector xy_gamma;
+        xy_gamma[0] = X_center + rho_gamma_psi[0] * cos(rho_gamma_psi[2]);
+        xy_gamma[1] = rho_gamma_psi[0] * sin(rho_gamma_psi[2]);
+        xy_gamma[2] = rho_gamma_psi[1];
+        return xy_gamma;
+    }
+
+    // Resolve a Cartesian vector along the line of sight, the radius and the tangent of the ring.
+    static Vector projectOppositionVector(const Vector &vector, T sin_psi, T cos_psi,
+                                          const KerrFastTraceParameters<T> &params) {
+        const T Y = params.sin_theta_obs_ * vector[2] - params.mu_obs_ * vector[0];
+        Vector projected;
+        projected[0] = params.sin_theta_obs_ * vector[0] + params.mu_obs_ * vector[2];
+        projected[1] = cos_psi * vector[1] + sin_psi * Y;
+        projected[2] = -sin_psi * vector[1] + cos_psi * Y;
+        return projected;
+    }
+
+    // Differentiate the Cartesian residual. Use a one-sided difference if only one trial is valid.
+    int oppositionFiniteDifference(const Vector &rho_gamma_psi, const Vector &residual, std::size_t column, T difference_step,
+                                   KerrFastTraceParameters<T> &params, Vector &derivative) const {
+        const T X_center = a_ * params.sin_theta_obs_;
+        Vector residual_plus, residual_minus, trial = rho_gamma_psi;
+        trial[column] += difference_step;
+        const int forward_status = photonPositionResidual(oppositionToXYGamma(trial, X_center), residual_plus, nullptr, params);
+        trial[column] = rho_gamma_psi[column] - difference_step;
+        const int backward_status =
+            photonPositionResidual(oppositionToXYGamma(trial, X_center), residual_minus, nullptr, params);
+        if (forward_status != StatusCode::SUCCESS && backward_status != StatusCode::SUCCESS) {
+            return forward_status;
+        }
+        if (forward_status != StatusCode::SUCCESS) {
+            residual_plus = residual;
+        } else if (backward_status != StatusCode::SUCCESS) {
+            residual_minus = residual;
+        } else {
+            difference_step *= 2.;
+        }
+        derivative = (residual_plus - residual_minus) / difference_step;
+        return StatusCode::SUCCESS;
+    }
+
+    int solveOppositionCandidate(T initial_rho, T initial_psi, T tolerance, KerrFastTraceParameters<T> &params,
+                                 Vector &xy_gamma) const {
+        namespace ublas = boost::numeric::ublas;
+        using std::abs, std::cos, std::hypot, std::isfinite, std::sin;
+        constexpr int MAX_OUTER_ITERATIONS = 32;
+        constexpr int MAX_INNER_ITERATIONS = 10;
+        constexpr T MAX_ANGLE_STEP = 0.5;
+        constexpr T INNER_TOLERANCE_RATIO = 0.4;
+        constexpr T DIFFERENCE_STEP = 1.e-6;
+
+        const T X_center = a_ * params.sin_theta_obs_;
+        Vector rho_gamma_psi, previous_point, bracket_endpoint;
+        rho_gamma_psi[0] = initial_rho;
+        rho_gamma_psi[1] =
+            boost::math::constants::pi<T>() / hypot(X_center + initial_rho * cos(initial_psi), initial_rho * sin(initial_psi));
+        rho_gamma_psi[2] = initial_psi;
+        T previous_H = 0.;
+        bool bracketed = false;
+        ublas::permutation_matrix<std::size_t> permutation(3);
+        for (int outer = 0; outer < MAX_OUTER_ITERATIONS; ++outer) {
+            const T sin_psi = sin(rho_gamma_psi[2]), cos_psi = cos(rho_gamma_psi[2]);
+            Vector residual, projected_residual, derivative;
+            Matrix jacobian;
+
+            // At fixed psi correct only the longitudinal and radial residuals.
+            for (int inner = 0; inner < MAX_INNER_ITERATIONS; ++inner) {
+                if (!(rho_gamma_psi[0] > 0.) || !(rho_gamma_psi[1] >= 0.)) {
+                    return StatusCode::DOMAIN_ERROR;
+                }
+                xy_gamma = oppositionToXYGamma(rho_gamma_psi, X_center);
+                if (int status = photonPositionResidual(xy_gamma, residual, &jacobian, params); status != StatusCode::SUCCESS) {
+                    return status;
+                }
+                if (ublas::norm_1(residual) <= tolerance) {
+                    return completePhoton(xy_gamma, params);
+                }
+                projected_residual = projectOppositionVector(residual, sin_psi, cos_psi, params);
+                // The analytic gamma column moves from index 2 in (X, Y, gamma) to index 1 in (rho, gamma, psi).
+                ublas::column(jacobian, 1) = projectOppositionVector(ublas::column(jacobian, 2), sin_psi, cos_psi, params);
+                const T rho_step = DIFFERENCE_STEP * std::max(T{1}, rho_gamma_psi[0]);
+                if (int status = oppositionFiniteDifference(rho_gamma_psi, residual, 0, rho_step, params, derivative);
+                    status != StatusCode::SUCCESS) {
+                    return status;
+                }
+                ublas::column(jacobian, 0) = projectOppositionVector(derivative, sin_psi, cos_psi, params);
+                if (abs(projected_residual[0]) + abs(projected_residual[1]) < INNER_TOLERANCE_RATIO * tolerance) {
+                    break;
+                }
+                if (inner + 1 == MAX_INNER_ITERATIONS) {
+                    return StatusCode::MAX_ITERATIONS_EXCEEDED;
+                }
+                const T determinant = jacobian(0, 0) * jacobian(1, 1) - jacobian(1, 0) * jacobian(0, 1);
+                if (determinant == 0. || !isfinite(determinant)) {
+                    return StatusCode::SINGULAR_MATRIX;
+                }
+                rho_gamma_psi[0] +=
+                    (jacobian(0, 1) * projected_residual[1] - jacobian(1, 1) * projected_residual[0]) / determinant;
+                rho_gamma_psi[1] +=
+                    (jacobian(1, 0) * projected_residual[0] - jacobian(0, 0) * projected_residual[1]) / determinant;
+            }
+
+            // Use a fixed arc length for the psi difference and account for the rotating basis.
+            const T psi_step = DIFFERENCE_STEP / rho_gamma_psi[0];
+            if (int status = oppositionFiniteDifference(rho_gamma_psi, residual, 2, psi_step, params, derivative);
+                status != StatusCode::SUCCESS) {
+                return status;
+            }
+            ublas::column(jacobian, 2) = projectOppositionVector(derivative, sin_psi, cos_psi, params);
+            jacobian(1, 2) += projected_residual[2];
+            jacobian(2, 2) -= projected_residual[1];
+
+            // Bracket sign changes of the tangential residual H on the unwrapped psi axis.
+            if (outer > 0 && std::signbit(previous_H) != std::signbit(projected_residual[2])) {
+                bracket_endpoint = previous_point;
+                bracketed = true;
+            }
+            previous_point = rho_gamma_psi;
+            previous_H = projected_residual[2];
+
+            // The full Newton step predicts both the angle and the next inner seed.
+            // Do not require residual decrease until the fixed-angle correction.
+            std::iota(permutation.begin(), permutation.end(), 0);
+            if (ublas::lu_factorize(jacobian, permutation) != 0) {
+                if (!bracketed) {
+                    return StatusCode::SINGULAR_MATRIX;
+                }
+                rho_gamma_psi = 0.5 * (previous_point + bracket_endpoint);
+                continue;
+            }
+            Vector newton_step = -projected_residual;
+            ublas::lu_substitute(jacobian, permutation, newton_step);
+            if (abs(newton_step[2]) > MAX_ANGLE_STEP) {
+                newton_step *= MAX_ANGLE_STEP / abs(newton_step[2]);
+            }
+            rho_gamma_psi += newton_step;
+            if (bracketed && !(rho_gamma_psi[2] > std::min(previous_point[2], bracket_endpoint[2]) &&
+                               rho_gamma_psi[2] < std::max(previous_point[2], bracket_endpoint[2]))) {
+                rho_gamma_psi = 0.5 * (previous_point + bracket_endpoint);
+            }
+        }
+        return StatusCode::MAX_ITERATIONS_EXCEEDED;
+    }
+
+    int fastTraceNearOpposition(KerrFastTraceParameters<T> &params, T tolerance, Vector &root) const {
+        using std::isfinite, std::sqrt;
+        constexpr T RELATIVE_TOLERANCE_LIMIT = 1.e-13;
+        const T pi = boost::math::constants::pi<T>();
+        // Sereno & De Luca (2008), Eqs. (7)-(11): retain the spin shift and the nonrotating radius corrections.
+        const T effective_distance = 1. / (params.u_obs_ + params.u_obj_);
+        const T einstein_radius = 2. * sqrt(effective_distance);
+        const T initial_rho =
+            einstein_radius + 15. * pi / 32. +
+            (4. + 4. * power2(effective_distance) * params.u_obs_ * params.u_obj_ - 675. * power2(pi) / 2048.) /
+                einstein_radius;
+        // The angular residual becomes very flat near a caustic.
+        tolerance = std::min(tolerance, RELATIVE_TOLERANCE_LIMIT / params.u_obj_);
+        // A later trial can fail or converge to a later image. Keep its cache separate from the winning ray.
+        KerrFastTraceParameters<T> candidate(this, params.r_, params.r2_, params.u_obs_, params.u_obj_, params.mu_obs_,
+                                             params.mu_obj_, params.theta_obs_, params.sin_theta_obs_, params.iota_,
+                                             params.sin_iota_, params.cos_iota_, params.theta_obs_obj_,
+                                             params.line_of_sight_axis_);
+        params.photon_hit_valid_ = false;
+        int status = StatusCode::FAILURE;
+        const std::array<T, 4> angle_offsets{0., pi, pi / 2., -pi / 2.};
+        for (std::size_t i = 0; i < angle_offsets.size(); ++i) {
+            // Try the perpendicular directions only if both geometric seeds failed.
+            if (i == 2 && params.photon_hit_valid_) {
+                break;
+            }
+            Vector xy_gamma;
+            status = solveOppositionCandidate(initial_rho, params.iota_ + angle_offsets[i], tolerance, candidate, xy_gamma);
+            if (status != StatusCode::SUCCESS) {
+                continue;
+            }
+            if (!candidate.photon_hit_valid_ || !isfinite(candidate.t_)) {
+                status = StatusCode::NUMERIC_ERROR;
+                continue;
+            }
+            if (!params.photon_hit_valid_ || candidate.t_ > params.t_) {
+                root = xy_gamma;
+                params.E_ = candidate.E_;
+                params.L_ = candidate.L_;
+                params.Q_ = candidate.Q_;
+                params.t_ = candidate.t_;
+                params.tau_ = candidate.tau_;
+                params.u_dir_ = candidate.u_dir_;
+                params.mu_dir_ = candidate.mu_dir_;
+                params.photon_hit_ = candidate.photon_hit_;
+                params.photon_hit_valid_ = true;
+            }
+        }
+        return params.photon_hit_valid_ ? StatusCode::SUCCESS : status;
+    }
+
+    // Invert the polar integral and retain the Jacobi arguments for the time integral.
+    int polarInverseIntegral(T l, T q2, T mu_obs, T dmu_dgamma_obs, T gamma, T &mu_f, T &dmu_dgamma, T &phi_mu, T &A_mu, T &k,
+                             T &psi, T &sn, T &sn_product, T &a2_M_minus) const {
+        using boost::math::ellint_1, boost::math::ellint_3;
+        using std::abs, std::atan2, std::hypot, std::isfinite, std::sqrt;
+        const T c = (a_ + l) * (a_ - l) - q2;
+        const T curvature = 2. * a2_ * power2(mu_obs) - c;
+        const T a2_delta_M = hypot(curvature, 2. * a_ * dmu_dgamma_obs);
+        if (gamma == 0. || (dmu_dgamma_obs == 0. && (mu_obs == 0. || a2_delta_M == 0.))) {
+            mu_f = mu_obs;
+            dmu_dgamma = dmu_dgamma_obs;
+            A_mu = k = psi = sn = sn_product = a2_M_minus = 0.;
+            phi_mu = l * gamma / (1. - power2(mu_obs));
+            return StatusCode::SUCCESS;
+        }
+        // Work with a^2 M_+ and a^2 M_- to keep the Schwarzschild limit regular.
+        const T a2_M_plus = c < 0. ? 2. * a2_ * q2 / (a2_delta_M - c) : 0.5 * (a2_delta_M + c);
+        a2_M_minus = c > 0. ? -2. * a2_ * q2 / (a2_delta_M + c) : 0.5 * (c - a2_delta_M);
+        const T amplitude2 = c < 0. ? 2. * q2 / (a2_delta_M - c) : a2_M_plus / a2_;
+        const T complement = amplitude2 > 0.5 ? power2(l) / (a2_ - a2_M_minus) : 1. - amplitude2;
+        const T amplitude = sign(mu_obs) * sqrt(amplitude2);
+        const bool crossing = q2 > 0.;
+        A_mu = sqrt(crossing ? a2_delta_M : a2_M_plus);
+        const T k2 = crossing ? a2_M_plus / a2_delta_M : a2_delta_M / a2_M_plus;
+        if (!(A_mu > 0.) || !isfinite(amplitude) || !(k2 >= 0. && k2 <= 1.)) {
+            return StatusCode::DOMAIN_ERROR;
+        }
+        // Jacobi addition keeps the initial velocity sign and avoids subtracting two
+        // nearly infinite phases for a ray starting near the equatorial separatrix.
+        k = sqrt(k2);
+        const T z = A_mu * gamma;
+        const T pi = boost::math::constants::pi<T>();
+        const T period = k < 1. ? 2. * ellint_1(k) : std::numeric_limits<T>::infinity();
+        const T half_cycles = std::floor(z / period + 0.5);
+        const T reduced = k < 1. ? z - half_cycles * period : z;
+        T cn, dn;
+        sn = boost::math::jacobi_elliptic(k, reduced, &cn, &dn);
+        psi = atan2(sn, cn) + half_cycles * pi;
+        if (std::fmod(half_cycles, T{2}) != 0.) {
+            cn = -cn;
+            sn = -sn;
+        }
+        const T psi0 = crossing
+                           ? atan2(-sign(amplitude) * dmu_dgamma_obs, abs(mu_obs) * sqrt(a2_ * power2(mu_obs) - a2_M_minus))
+                           : 0.5 * atan2(-2. * abs(a_) * sign(amplitude) * dmu_dgamma_obs, curvature);
+        const T sn0 = std::sin(psi0), cn0 = crossing ? mu_obs / amplitude : std::cos(psi0);
+        const T dn0 = crossing ? sqrt((a2_ * power2(mu_obs) - a2_M_minus) / a2_delta_M) : mu_obs / amplitude;
+        const T denominator = power2(dn) + k2 * power2(sn * cn0);
+        const T snf = (sn0 * cn * dn + sn * cn0 * dn0) / denominator;
+        const T cnf = (cn0 * cn - sn0 * sn * dn0 * dn) / denominator;
+        const T dnf = (dn0 * dn - k2 * sn0 * sn * cn0 * cn) / denominator;
+        if (crossing) {
+            mu_f = amplitude * cnf;
+            dmu_dgamma = -A_mu * amplitude * snf * dnf;
+        } else {
+            mu_f = amplitude * dnf;
+            dmu_dgamma = -A_mu * amplitude * k2 * snf * cnf;
+        }
+
+        // Legendre addition theorems (DLMF 19.11). Integrate over the increment
+        // starting at zero, then translate by the initial phase.
+        sn_product = sn0 * sn * snf;
+        if (l == 0.) {
+            // Longitude changes by pi at each axis crossing.
+            const T z0 = k == 1. ? std::asinh(std::tan(psi0)) : ellint_1(k, psi0);
+            const T crossings = k == 1. ? T(z0 < 0. && z0 + z >= 0.) : std::floor((z0 + z) / period) - std::floor(z0 / period);
+            phi_mu = pi * crossings;
+        } else {
+            const T n = -amplitude2 * (crossing ? 1. : k2) / complement;
+            const T scale = abs(l) / (A_mu * complement);
+            const T integral_pi = k == 1. ? abs(l) * gamma + atan2(A_mu * sn, abs(l)) : scale * ellint_3(k, n, psi);
+            phi_mu = sign(l) * (integral_pi - atan2(-n * scale * sn_product, 1. - n * (1. - cn0 * cn * cnf)));
+        }
+        return isfinite(phi_mu) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
+    }
+
+    // Complete each converged ray before comparing emission times.
+    int completePhoton(const Vector &xy_gamma, KerrFastTraceParameters<T> &params) const try {
+        namespace ublas = boost::numeric::ublas;
+        using std::acos, std::isfinite, std::sqrt;
+        if (params.kerr_ != this || !params.integrals_valid_ || !std::ranges::equal(xy_gamma, params.xy_gamma_)) {
+            return StatusCode::INVALID_ARGUMENT;
+        }
+        const T gamma = xy_gamma[2];
+        T I_u_2, I_u_4;
+        if (gamma == 0.) {
+            I_u_2 = I_u_4 = 0.;
+        } else if (params.u_turn_ == 0.) {
+            // The constant potential U = 1 needs no root factorization.
+            I_u_2 = std::log1p(gamma / params.u_obs_);
+            I_u_4 = gamma / (params.u_obs_ * params.u_f_);
+        } else {
+            const bool turned = params.du_dgamma_ < 0.;
+            I_u_2 = radialPathIntegral(-2, 0., 1., params.u_obs_, params.u_integral_end_, params.u_turn_, turned,
+                                       params.r_roots_, params.root_num_, params.m_, params.quadratic1_, params.quadratic2_) +
+                    params.delta_gamma_ / params.u_integral_end_;
+            I_u_4 = radialPathIntegral(-4, 0., 1., params.u_obs_, params.u_integral_end_, params.u_turn_, turned,
+                                       params.r_roots_, params.root_num_, params.m_, params.quadratic1_, params.quadratic2_) +
+                    params.delta_gamma_ / power2(params.u_integral_end_);
+        }
+        T t_mu;
+        if (params.A_mu_ == 0.) {
+            t_mu = a2_ * power2(params.mu_f_) * gamma;
+        } else {
+            const T integral_e = params.k_mu_ == 1. ? params.sn_mu_ : boost::math::ellint_2(params.k_mu_, params.psi_mu_);
+            t_mu = params.A_mu_ * (integral_e - power2(params.k_mu_) * params.sn_product_) +
+                   (params.q2_ > 0. ? params.a2_M_minus_ * gamma : 0.);
+        }
+        const T sigma_integral = I_u_4 + t_mu;
+        T delay = -sigma_integral - 2. * I_u_2;
+        if (a2_ == 1.) {
+            delay -= 2. * ((2. - a_ * params.l_) * params.I_double_ - a_ * params.l_ * params.I_u_plus_);
+        } else {
+            delay -= 2. * u_r_ *
+                     ((a_ * (a_ - params.l_) + power2(u_plus_1_)) * params.I_u_plus_ -
+                      (a_ * (a_ - params.l_) + power2(u_minus_1_)) * params.I_u_minus_);
+        }
+        ublas::bounded_vector<T, 8> photon;
+        photon[0] = -sigma_integral;
+        photon[1] = 1. / params.u_f_;
+        photon[2] = params.mu_f_ < 0. ? -acos(-params.mu_f_) : acos(params.mu_f_);
+        photon[3] = params.phi_f_;
+        photon[4] = 0.;
+        photon[5] = params.du_dgamma_ / (1. - 2. * params.u_f_ + a2_ * power2(params.u_f_));
+        photon[6] = params.dmu_dgamma_ / sqrt((1. - params.mu_f_) * (1. + params.mu_f_));
+        photon[7] = params.l_;
+        if (!isfinite(delay) || !std::ranges::all_of(photon, boost::math::isfinite<T>)) {
+            return StatusCode::NUMERIC_ERROR;
+        }
+        params.E_ = 1.;
+        params.L_ = params.l_;
+        params.Q_ = params.q2_;
+        params.t_ = params.r_ + delay;
+        params.tau_ = photon[0];
+        params.u_dir_ = -sign(params.du_dgamma_);
+        params.mu_dir_ = -sign(params.dmu_dgamma_);
+        params.photon_hit_ = photon;
+        params.photon_hit_valid_ = true;
+        return StatusCode::SUCCESS;
+    } catch (const std::domain_error &) {
+        return StatusCode::DOMAIN_ERROR;
+    } catch (const std::overflow_error &) {
+        return StatusCode::NUMERIC_ERROR;
     }
 
   public:
@@ -1178,20 +1755,15 @@ class Kerr : public Metric<T> {
           u_r_(-0.5 / sqrt_delta_a2_) {}
     std::string name() const override { return "Kerr"; }
 
-    /**
-     * @brief Backtrace a photon from gamma = 0 with d gamma = -E d lambda / Sigma.
-     * @param alpha_beta_gamma Screen coordinates and nonnegative normalized Mino time.
-     * @param residual Cartesian endpoint minus target, including for a miss.
-     * @param jacobian Optional output for column 2 only, at fixed screen coordinates.
-     * @param params Caches the Hamiltonian endpoint and the signed coordinate time from the observer.
-     */
-    static int photonAtMinoTime(const boost::numeric::ublas::bounded_vector<T, 3> &alpha_beta_gamma,
-                                boost::numeric::ublas::bounded_vector<T, 3> &residual,
-                                boost::numeric::ublas::bounded_matrix<T, 3, 3> *jacobian, KerrFastTraceParameters<T> &params) {
+    /// X = -L_z/(E sin(theta_obs)), Y = p_theta_obs/E. The third Jacobian column is the
+    /// backward Cartesian tangent. Only the most recent successful evaluation can be completed.
+    static int photonPositionResidual(const Vector &xy_gamma, Vector &residual, Matrix *jacobian,
+                                      KerrFastTraceParameters<T> &params) try {
+        namespace ublas = boost::numeric::ublas;
         using std::abs, std::acos, std::cos, std::isfinite, std::sin, std::sqrt;
-        params.photon_hit_valid_ = false;
-        const T alpha = alpha_beta_gamma[0], beta = alpha_beta_gamma[1], gamma = alpha_beta_gamma[2];
-        if (!isfinite(alpha) || !isfinite(beta) || !isfinite(gamma)) {
+        params.integrals_valid_ = false;
+        const T X = xy_gamma[0], Y = xy_gamma[1], gamma = xy_gamma[2];
+        if (!std::ranges::all_of(xy_gamma, boost::math::isfinite<T>)) {
             return StatusCode::NUMERIC_ERROR;
         }
         if (!params.kerr_ || gamma < 0. || !(params.u_obj_ > 0.) || !(params.u_obs_ > 0.)) {
@@ -1199,133 +1771,76 @@ class Kerr : public Metric<T> {
         }
         const auto &metric = *params.kerr_;
         const T a = metric.a_, a2 = metric.a2_;
-        if (!(params.u_obs_ < metric.u_plus_) || !(abs(params.mu_obs_) < 1.) || isPole(params.theta_obs_)) {
+        if (!(params.u_obs_ < metric.u_plus_) || !(abs(params.mu_obs_) < 1.) || poleSign(params.theta_obs_) != 0) {
             return StatusCode::DOMAIN_ERROR;
         }
-        boost::numeric::ublas::bounded_vector<T, 8> photon;
-        T time;
-        if (int status = metric.initializePhoton(photon, time, alpha, beta, params.r_, params.r2_, params.theta_obs_,
-                                                 params.sin_theta_obs_);
+        const T l = -X * params.sin_theta_obs_;
+        const T mu_obs = params.theta_obs_ == boost::math::constants::half_pi<T>() ? T{0} : params.mu_obs_;
+        const T q2 = power2(Y) + power2(mu_obs) * (power2(X) - a2);
+        if (int status = metric.radialInverseIntegral(
+                l, q2, params.u_obs_, gamma, params.u_f_, params.du_dgamma_, params.r_roots_, params.root_num_, params.m_,
+                params.quadratic1_, params.quadratic2_, params.u_turn_, params.u_integral_end_, params.delta_gamma_,
+                params.I_u_plus_, params.I_u_minus_, params.I_double_);
             status != StatusCode::SUCCESS) {
             return status;
         }
-        const T E = metric.energy(photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN);
-        if (!(E > 0.) || !isfinite(E)) {
+        T phi_mu;
+        if (int status = metric.polarInverseIntegral(l, q2, mu_obs, params.sin_theta_obs_ * Y, gamma, params.mu_f_,
+                                                     params.dmu_dgamma_, phi_mu, params.A_mu_, params.k_mu_, params.psi_mu_,
+                                                     params.sn_mu_, params.sn_product_, params.a2_M_minus_);
+            status != StatusCode::SUCCESS) {
+            return status;
+        }
+        if (!(abs(params.mu_f_) < 1.)) {
             return StatusCode::DOMAIN_ERROR;
         }
-        const T L = metric.angularMomentum(photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN);
-        const T Q = metric.carterConstant(photon, 0., TimeSystem::T, DynamicalSystem::LAGRANGIAN);
-        const T l = L / E, q2 = Q / power2(E), c = a2 - q2 - power2(l), d = 2. * (power2(a - l) + q2), e = -a2 * q2;
-        // u'^2 = 1 + c u^2 + d u^3 + e u^4, mu'^2 = q2 + c mu^2 - a^2 mu^4.
-        const auto radial = minoCoefficients(1., c, d, e);
-        const auto polar = minoCoefficients(q2, c, 0., -a2);
-        T u = params.u_obs_, mu = params.theta_obs_ == boost::math::constants::half_pi<T>() ? T{0} : params.mu_obs_;
-        const T scale = (params.r2_ + a2 * power2(mu)) / (E * photon[4]);
-        T du = scale * power2(u) * photon[5], dmu = scale * params.sin_theta_obs_ * photon[6];
-        T phi = 0., affine = 0., delay = 0.;
-        // Stay in the local Laurent expansion and resolve the 1/u^2, horizon and polar factors in the quadrature.
-        using Quadrature = boost::math::quadrature::gauss<T, 10>;
-        const T frequency = sqrt(1. + a2 + q2 + power2(l));
-        constexpr std::size_t MAX_PATH_STEPS = 10'000;
-        T elapsed = 0.;
-        for (std::size_t step = 0; elapsed < gamma; ++step) {
-            if (step == MAX_PATH_STEPS) {
-                return StatusCode::MAX_ITERATIONS_EXCEEDED;
-            }
-            const T radial_limit = std::min(u, metric.u_plus_ - u) / std::max(T{1}, abs(du));
-            const T polar_limit = sqrt(1. - power2(mu)) / frequency;
-            const T trial = std::min(gamma - elapsed, T{0.4} * polar_limit);
-            const T h = std::min(trial, T{0.4} * radial_limit);
-            // The coordinate-time integral diverges at the horizon. Do not approach it in ever smaller steps.
-            if (h < trial && du > 0. && 2. * u > metric.u_plus_ &&
-                minoStep(u, du, trial, c, d, e, radial).first >= metric.u_plus_) {
-                return StatusCode::FALL_INTO_BLACK_HOLE;
-            }
-            if (!(h > 0.) || elapsed + h == elapsed) {
-                return StatusCode::STEP_SIZE_TOO_SMALL;
-            }
-            for (std::size_t i = 0; i < Quadrature::abscissa().size(); ++i) {
-                const T weight = 0.5 * h * Quadrature::weights()[i];
-                for (T sign : {T{-1}, T{1}}) {
-                    const T offset = 0.5 * h * (1. + sign * Quadrature::abscissa()[i]);
-                    const T x = minoStep(u, du, offset, c, d, e, radial).first;
-                    const T z = minoStep(mu, dmu, offset, c, 0., -a2, polar).first;
-                    const T delta = 1. - 2. * x + a2 * power2(x);
-                    const T sigma = 1. / power2(x) + a2 * power2(z);
-                    affine -= weight * sigma / E;
-                    delay -= weight * (sigma + 2. * (1. + a * (a - l) * power2(x)) / (x * delta));
-                    phi -= weight * (l / (1. - power2(z)) + a * x * (2. - a * l * x) / delta);
-                }
-            }
-            std::tie(u, du) = minoStep(u, du, h, c, d, e, radial);
-            std::tie(mu, dmu) = minoStep(mu, dmu, h, c, 0., -a2, polar);
-            if (u >= metric.u_plus_) {
-                return StatusCode::FALL_INTO_BLACK_HOLE;
-            }
-            if (!(u > 0.) || !(abs(mu) < 1.)) {
-                return StatusCode::DOMAIN_ERROR;
-            }
-            elapsed += h;
-        }
 
-        const T r = 1. / u, sin_theta = sqrt(1. - power2(mu)), delta = 1. - 2. * u + a2 * power2(u);
-        photon[0] = affine;
-        photon[1] = r;
-        // Use the same folded polar angle as mapTheta after crossing the equator.
-        photon[2] = mu < 0. ? -acos(-mu) : acos(mu);
-        photon[3] = phi;
-        photon[4] = 1. - E;
-        photon[5] = E * du / delta;
-        photon[6] = E * dmu / sin_theta;
-        photon[7] = L;
-        // Invert rotationAngleOfPerpendicularCoordiante for the target in the observer's meridian frame.
+        const T r = 1. / params.u_f_, sin_theta = sqrt((1. - params.mu_f_) * (1. + params.mu_f_)),
+                delta = 1. - 2. * params.u_f_ + a2 * power2(params.u_f_);
+        T phi = l * gamma - phi_mu;
+        if (a2 == 1.) {
+            // Coalescing horizon poles have a finite partial fraction expansion in 1/(1-u).
+            phi -= a * ((2. - a * l) * params.I_double_ - 2. * (a * l - 1.) * params.I_u_plus_);
+        } else {
+            phi -= metric.u_r_ * ((l * metric.u_plus_1_ + 2. * (a - l)) * params.I_u_plus_ -
+                                  (l * metric.u_minus_1_ + 2. * (a - l)) * params.I_u_minus_);
+        }
         const T along = cos(params.theta_obs_obj_) / params.u_obj_;
         const T transverse = sin(params.theta_obs_obj_) / params.u_obj_;
         residual[0] =
             r * sin_theta * cos(phi) - (along * params.sin_theta_obs_ - transverse * params.sin_iota_ * params.mu_obs_);
         residual[1] = r * sin_theta * sin(phi) - transverse * params.cos_iota_;
-        residual[2] = r * mu - params.mu_obj_ / params.u_obj_;
-        if (!isfinite(delay) || !std::ranges::all_of(photon, boost::math::isfinite<T>) ||
-            !std::ranges::all_of(residual, boost::math::isfinite<T>)) {
+        residual[2] = r * params.mu_f_ - params.mu_obj_ / params.u_obj_;
+        if (!std::ranges::all_of(residual, boost::math::isfinite<T>)) {
             return StatusCode::NUMERIC_ERROR;
         }
         if (jacobian) {
-            auto endpoint = photon;
-            endpoint[5] = -du / power2(u);
-            endpoint[6] = -dmu / sin_theta;
-            endpoint[7] = -l / power2(sin_theta) - a * u * (2. - a * l * u) / delta;
-            sphericalToCartesian(endpoint);
-            if (!std::ranges::all_of(endpoint, boost::math::isfinite<T>)) {
-                return StatusCode::NUMERIC_ERROR;
-            }
+            ublas::bounded_vector<T, 8> tangent;
+            tangent[0] = tangent[4] = 0.;
+            tangent[1] = r;
+            tangent[2] = params.mu_f_ < 0. ? -acos(-params.mu_f_) : acos(params.mu_f_);
+            tangent[3] = phi;
+            tangent[5] = -params.du_dgamma_ * r * r;
+            tangent[6] = -params.dmu_dgamma_ / sin_theta;
+            tangent[7] = -l / power2(sin_theta) - a * params.u_f_ * (2. - a * l * params.u_f_) / delta;
+            sphericalToCartesian(tangent);
             for (std::size_t i = 0; i < 3; ++i) {
-                (*jacobian)(i, 2) = endpoint[i + 5];
+                if (!isfinite(tangent[i + 5])) {
+                    return StatusCode::NUMERIC_ERROR;
+                }
+                (*jacobian)(i, 2) = tangent[i + 5];
             }
         }
-        params.E_ = E;
-        params.L_ = L;
-        params.Q_ = Q;
-        params.t_ = params.r_ + delay;
-        params.tau_ = affine;
-        params.u_dir_ = -sign(du);
-        params.mu_dir_ = -sign(dmu);
-        params.photon_hit_ = photon;
-        params.photon_hit_valid_ = true;
+        params.xy_gamma_ = xy_gamma;
+        params.l_ = l;
+        params.q2_ = q2;
+        params.phi_f_ = phi;
+        params.integrals_valid_ = true;
         return StatusCode::SUCCESS;
-    }
-    // [MET-08] formulas/met/metric.py
-    int angularMomentumCarterConstantToAlphaBeta(T l, T q2, T cos_theta, T sin_theta, T &alpha, T &abs_beta) const override {
-        using std::sqrt;
-        if (sin_theta == 0.) {
-            return StatusCode::FAILURE;
-        }
-        alpha = -l / sin_theta;
-        const T beta2 = q2 - (power2(alpha) - a2_) * power2(cos_theta);
-        if (beta2 < 0.) {
-            return StatusCode::DOMAIN_ERROR;
-        }
-        abs_beta = sqrt(beta2);
-        return StatusCode::SUCCESS;
+    } catch (const std::domain_error &) {
+        return StatusCode::DOMAIN_ERROR;
+    } catch (const std::overflow_error &) {
+        return StatusCode::NUMERIC_ERROR;
     }
     T getRho2(T r, T theta) const {
         using std::cos;
@@ -1351,15 +1866,6 @@ class Kerr : public Metric<T> {
         return StatusCode::SUCCESS;
     }
     // [MET-04] formulas/met/metric.py
-    T dotProduct3D(const boost::numeric::ublas::bounded_vector<T, 8> &position, T x1, T x2, T x3, T y1, T y2,
-                   T y3) const override {
-        using std::cos, std::sin;
-        const T r = position[1], r2 = power2(r), Delta = r2 - 2. * r + a2_, rho2 = r2 + a2_ * power2(cos(position[2])),
-                r_rho_2 = 2. * r / rho2, sin2_theta = power2(sin(position[2]));
-        return (rho2 / Delta) * x1 * y1 + rho2 * x2 * y2 +
-               ((r2 + a2_) * sin2_theta + r_rho_2 * a2_ * sin2_theta * sin2_theta) * x3 * y3;
-    }
-    // [MET-04] formulas/met/metric.py
     T dotProduct4D(const boost::numeric::ublas::bounded_vector<T, 8> &position, T x0, T x1, T x2, T x3, T y0, T y1, T y2,
                    T y3) const override {
         using std::cos, std::sin;
@@ -1368,30 +1874,16 @@ class Kerr : public Metric<T> {
         return (r_rho_2 - 1.) * x0 * y0 - r_rho_2 * a_ * sin2_theta * (x0 * y3 + x3 * y0) + (rho2 / Delta) * x1 * y1 +
                rho2 * x2 * y2 + ((r2 + a2_) * sin2_theta + r_rho_2 * a2_ * sin2_theta * sin2_theta) * x3 * y3;
     }
-    // [MET-04] formulas/met/metric.py
-    T distanceSquare(const boost::numeric::ublas::bounded_vector<T, 8> &x, const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                     bool include_time) const override {
-        using std::cos, std::sin;
-        const T r = x[1], r2 = r * r, d0 = x[0] - y[0], d3 = phiDifference(x[3] - y[3]);
-        const T Delta = r2 - 2. * r + a2_, rho2 = r2 + a2_ * power2(cos(x[2])), r_rho_2 = 2. * r / rho2,
-                sin2_theta = power2(sin(x[2]));
-        if (include_time) {
-            return (r_rho_2 - 1.) * power2(d0) - 2. * r_rho_2 * a_ * sin2_theta * d0 * d3 +
-                   (rho2 / Delta) * power2(x[1] - y[1]) + rho2 * power2(x[2] - y[2]) +
-                   ((r2 + a2_) * sin2_theta + r_rho_2 * a2_ * power2(sin2_theta)) * power2(d3);
-        }
-        return (rho2 / Delta) * power2(x[1] - y[1]) + rho2 * power2(x[2] - y[2]) +
-               ((r2 + a2_) * sin2_theta + 2. * r * a2_ * power2(sin2_theta) / rho2) * power2(d3);
-    }
     // [MET-06] formulas/met/metric.py
     int lagrangianToHamiltonian(boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
         using std::cos, std::sin;
-        const T dt_dtau = 1. / y[4], r2 = power2(y[1]), sin2_theta = power2(sin(y[2]));
-        const T Delta = r2 - 2. * y[1] + a2_, rho2 = r2 + a2_ * power2(cos(y[2]));
+        const T theta = mapTheta(y[2]), r2 = power2(y[1]);
+        const T Delta = r2 - 2. * y[1] + a2_, rho2 = r2 + a2_ * power2(cos(theta));
         if (rho2 == 0. || Delta == 0.) {
             return StatusCode::DIVISION_BY_ZERO;
         }
-        const T r_rho_2 = 2. * y[1] / rho2;
+        const T dt_dtau = 1. / y[4], sin2_theta = power2(sin(theta)), r_rho_2 = 2. * y[1] / rho2;
+        y[2] = theta;
         y[4] = (y[4] - 1. + r_rho_2 * (1. - a_ * sin2_theta * y[7])) * dt_dtau; // 1 + p_t
         y[5] *= rho2 / Delta * dt_dtau;
         y[6] *= rho2 * dt_dtau;
@@ -1402,7 +1894,7 @@ class Kerr : public Metric<T> {
     int hamiltonianToLagrangian(boost::numeric::ublas::bounded_vector<T, 8> &y) const override {
         using std::cos, std::sin;
         const bool non_zero_p_phi = (y[7] != 0.);
-        if (isPole(y[2]) && non_zero_p_phi) {
+        if (poleSign(y[2]) != 0 && non_zero_p_phi) {
             return StatusCode::DOMAIN_ERROR;
         }
         const T pt = y[4] - 1., r2 = power2(y[1]), sin2_theta = power2(sin(y[2]));
@@ -1423,9 +1915,148 @@ class Kerr : public Metric<T> {
     }
     int fastTrace(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                   const T r_object, const T theta_object, const T phi_object,
-                  [[maybe_unused]] const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
-                  boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T absolute_accuracy,
-                  [[maybe_unused]] T relative_accuracy, [[maybe_unused]] const InfraContext &infra_context) const override {
+                  const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
+                  boost::numeric::ublas::bounded_vector<T, 8> &photon_object,
+                  boost::numeric::ublas::bounded_vector<T, 8> &photon_observer, T &photon_emission_time, T absolute_accuracy,
+                  T relative_accuracy, const InfraContext &infra_context) const override {
+        namespace ublas = boost::numeric::ublas;
+        using std::cos, std::hypot, std::isfinite, std::sin;
+        if (!(r_observer > u_plus_1_) || !(r_object > u_plus_1_)) {
+            return StatusCode::FALL_INTO_BLACK_HOLE;
+        }
+        if (a_ == 0.) {
+            // At the antipode an Einstein ring makes the 3D Jacobian singular. Use the
+            // spherical solver's image convention and convert impact to screen radius.
+            const int status =
+                Schwarzschild<T>{}.fastTrace(r_observer, theta_observer, sin_theta_observer, cos_theta_observer, r_object,
+                                             theta_object, phi_object, object, alpha, beta, photon_object, photon_observer,
+                                             photon_emission_time, absolute_accuracy, relative_accuracy, infra_context);
+            if (status != StatusCode::SUCCESS) {
+                return status;
+            }
+            const T radial = 1. - (1. - 2. / r_observer) * power2(hypot(alpha, beta) / r_observer);
+            if (!(radial > 0.)) {
+                return StatusCode::DOMAIN_ERROR;
+            }
+            const T scale = 1. / std::sqrt(radial);
+            alpha *= scale;
+            beta *= scale;
+            return StatusCode::SUCCESS;
+        }
+        if (poleSign(theta_observer) != 0 || poleSign(theta_object) != 0) {
+            return fastTraceAxial(r_observer, theta_observer, r_object, theta_object, phi_object, object, alpha, beta,
+                                  photon_object, photon_observer, photon_emission_time, absolute_accuracy, relative_accuracy);
+        }
+        const T half_pi = boost::math::constants::half_pi<T>();
+        const T mu_obs = std::abs(theta_observer) == half_pi ? T{0} : cos_theta_observer;
+        const T mu_obj = std::abs(theta_object) == half_pi ? T{0} : cosTheta(theta_object);
+        T iota, sin_iota, cos_iota, separation;
+        rotationAngleOfPerpendicularCoordiante(sin_theta_observer, mu_obs, sinTheta(theta_object), mu_obj, sin(phi_object),
+                                               cos(phi_object), iota, sin_iota, cos_iota, separation);
+        KerrFastTraceParameters<T> params(this, r_observer, power2(r_observer), 1. / r_observer, 1. / r_object, mu_obs, mu_obj,
+                                          theta_observer, sin_theta_observer, iota, sin_iota, cos_iota, separation, false);
+        // Project the flat-space chord onto the observer's screen and retain the 2D bending correction.
+        const T projection = 1. - r_object / r_observer * cos(separation);
+        if (!(projection > 0.)) {
+            return StatusCode::DOMAIN_ERROR;
+        }
+        const T projected_radius = r_object * sin(separation) / projection;
+        const T bending = power3(separation / half_pi);
+        const T tolerance = std::max(absolute_accuracy, relative_accuracy * r_object);
+        ublas::bounded_vector<T, 3> root;
+        const bool near_opposition = separation > half_pi && projected_radius <= bending;
+        if (std::abs(theta_observer) == half_pi && std::abs(theta_object) == half_pi) {
+            if (int status = fastTraceEquatorial(r_object, phi_object, near_opposition, tolerance, params, root);
+                status != StatusCode::SUCCESS) {
+                return status;
+            }
+        } else if (!near_opposition || fastTraceNearOpposition(params, tolerance, root) != StatusCode::SUCCESS) {
+            // For small source radii all ring seeds can be captured. Retry with the projected chord.
+            const T radius = projected_radius + bending;
+            ublas::bounded_vector<T, 3> initial;
+            const T initial_impact = radius / hypot(1., radius / r_observer);
+            initial[0] = initial_impact * cos_iota;
+            initial[1] = initial_impact * sin_iota;
+            initial[2] = separation == 0. ? params.u_obj_ - params.u_obs_ : separation / initial_impact;
+            DoglegSolver<T, 3, KerrFastTraceParameters<T>> solver(photonPositionResidual, params, 0b100);
+            // Near opposition a full first Newton step can jump outside the physical gamma interval.
+            int status = solver.set(initial, 0.25 * std::max(T{1}, initial_impact));
+            if (status == StatusCode::SUCCESS) {
+                status = solver.solve(tolerance, 128);
+            }
+            if (status != StatusCode::SUCCESS && separation > half_pi) {
+                // Retry behind the hole with a spin-displaced projection and an Einstein-ring scale.
+                const T x = projected_radius * cos_iota - a_ * sin_theta_observer;
+                const T y = projected_radius * sin_iota;
+                const T offset = hypot(x, y);
+                // Include the first correction to the aligned impact from 4/b + 15 pi/(4 b^2).
+                const T impact = 0.5 * offset + hypot(0.5 * offset, 2. * std::sqrt(r_object / projection)) +
+                                 15. * boost::math::constants::pi<T>() / 32.;
+                const T retry_impact = impact / hypot(1., impact / r_observer);
+                initial[0] = offset > 0. ? retry_impact * (x / offset) : retry_impact;
+                initial[1] = offset > 0. ? retry_impact * (y / offset) : T{0};
+                initial[2] = separation / retry_impact;
+                status = solver.set(initial, 0.25 * retry_impact);
+                if (status == StatusCode::SUCCESS) {
+                    status = solver.solve(tolerance, 128);
+                }
+            }
+            if (status != StatusCode::SUCCESS) {
+                return status;
+            }
+            root = solver.root();
+            if (int completion_status = completePhoton(root, params); completion_status != StatusCode::SUCCESS) {
+                return completion_status;
+            }
+        }
+        if (!params.photon_hit_valid_) {
+            return StatusCode::NUMERIC_ERROR;
+        }
+        photon_object = params.photon_hit_;
+        photon_object[1] = r_object;
+        photon_object[2] = theta_object;
+        photon_object[3] = phi_object;
+        if (int status = hamiltonianToLagrangian(photon_object); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        // Reconstruct the incoming ray at the observer, with -p_t = 1 and positive forward p_r.
+        const T X = root[0], Y = root[1], l = -X * sin_theta_observer;
+        const T u = params.u_obs_, u2 = u * u, delta = 1. - 2. * u + a2_ * u2;
+        const T P = 1. + a_ * (a_ - l) * u2, K = power2(Y) + power2(X + a_ * sin_theta_observer);
+        const T radial = P * P - u2 * delta * K;
+        if (!(radial > 0.)) {
+            return StatusCode::DOMAIN_ERROR;
+        }
+        const T du = std::sqrt(radial);
+        // Direct callers use coordinate slopes and dlambda/dt = 1 at the observer.
+        alpha = (X - a_ * sin_theta_observer * u * (2. - a_ * l * u) / delta) / du;
+        beta = Y / du;
+        const T scale =
+            ((1. + a2_ * u2) * P / delta + a_ * u2 * (l - a_ * power2(sin_theta_observer))) / (1. + a2_ * power2(mu_obs) * u2);
+        photon_object[0] *= scale;
+        photon_object[4] *= scale;
+        if (!(scale > 0.) || !isfinite(alpha) || !isfinite(beta) || !isfinite(params.t_) ||
+            !std::ranges::all_of(photon_object, boost::math::isfinite<T>)) {
+            return StatusCode::NUMERIC_ERROR;
+        }
+        photon_observer[0] = 0.;
+        photon_observer[1] = r_observer;
+        photon_observer[2] = mapTheta(theta_observer);
+        photon_observer[3] = 0.;
+        photon_observer[4] = (scale - 1.) / scale;
+        photon_observer[5] = du / (delta * scale);
+        photon_observer[6] = Y / scale;
+        photon_observer[7] = l / scale;
+        photon_emission_time = params.t_;
+        return StatusCode::SUCCESS;
+    }
+
+    /// Legacy fixed-radius solver off the equatorial plane. Both entries use the same strict equatorial path.
+    int fastTrace2D(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
+                    const T r_object, const T theta_object, const T phi_object,
+                    [[maybe_unused]] const boost::numeric::ublas::bounded_vector<T, 8> &object, T &alpha, T &beta,
+                    boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_emission_time, T absolute_accuracy,
+                    [[maybe_unused]] T relative_accuracy, [[maybe_unused]] const InfraContext &infra_context) const {
         namespace ublas = boost::numeric::ublas;
         using std::abs, std::acos, std::cos, std::hypot, std::isfinite, std::sin, std::sqrt;
         const T sin_theta_object = sinTheta(theta_object), cos_theta_object = cosTheta(theta_object),
@@ -1439,15 +2070,13 @@ class Kerr : public Metric<T> {
         const T g00_object = -(1. - r_rho_2_object), g03_object = -r_rho_2_object * a_ * sin2_theta_object;
         const T g11_object = rho2_object / Delta_object, g22_object = rho2_object,
                 g33_object = (r2_object + a2_) * sin2_theta_object - g03_object * a_ * sin2_theta_object;
-        if (abs(cos_theta_observer) < boost::math::tools::root_epsilon<T>() &&
-            abs(cos_theta_object) < boost::math::tools::root_epsilon<T>()) {
-            return fastTraceEquatorial(r_observer, r2_observer, u_observer, object, u_object, g00_object, g03_object,
-                                       g11_object, g22_object, g33_object, alpha, beta, photon, photon_time, absolute_accuracy,
-                                       relative_accuracy, infra_context);
-        }
-        if (isPole(theta_observer) || isPole(theta_object)) {
-            return fastTracePolar(r_observer, theta_observer, sin_theta_observer, cos_theta_observer, object, alpha, beta,
-                                  photon, photon_time, absolute_accuracy, relative_accuracy, infra_context);
+        const T half_pi = boost::math::constants::half_pi<T>();
+        if ((abs(theta_observer) == half_pi && abs(theta_object) == half_pi) || poleSign(theta_observer) != 0 ||
+            poleSign(theta_object) != 0) {
+            ublas::bounded_vector<T, 8> photon_observer;
+            return Kerr<T>::fastTrace(r_observer, theta_observer, sin_theta_observer, cos_theta_observer, r_object,
+                                      theta_object, phi_object, object, alpha, beta, photon, photon_observer,
+                                      photon_emission_time, absolute_accuracy, relative_accuracy, infra_context);
         }
         T iota, sin_iota, cos_iota, theta_observer_object;
         int status;
@@ -1466,7 +2095,7 @@ class Kerr : public Metric<T> {
             photon[1] = object[1];
             photon[2] = theta_object;
             photon[3] = phi_object;
-            if (isPole(theta_object)) {
+            if (poleSign(theta_object) != 0) {
                 photon[4] = -g00_object / fast_trace_parameters.E_;
                 photon[7] = (r_rho_2_object * this->a_) / (r2_object + this->a2_);
             } else {
@@ -1487,7 +2116,7 @@ class Kerr : public Metric<T> {
                 -fast_trace_parameters.u_dir_ * squareRoot(-(g00_object + g22_object * power2(photon[6]) +
                                                              2. * g03_object * photon[7] + g33_object * power2(photon[7])) /
                                                            g11_object); // solved by normalization
-            photon_time = fast_trace_parameters.t_;
+            photon_emission_time = fast_trace_parameters.t_;
             return StatusCode::SUCCESS;
         };
         // const T alpha_coefficient = sin_theta_object * sin_phi_object, beta_coefficient = cos_theta_object *
@@ -1531,102 +2160,6 @@ class Kerr : public Metric<T> {
             return photonInfo();
         }
         return status;
-    }
-    int calcThetaPhi(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
-                     T alpha, T beta, const boost::numeric::ublas::vector<T> &u, T theta_0[], T theta_1[], T phi_0[],
-                     T phi_1[]) const {
-        namespace ublas = boost::numeric::ublas;
-        using std::atan2, std::isfinite, std::sqrt;
-        // The photon in the observer's frame has the tetrad velocity: [1, r / R, beta / R, -alpha / R], where R = sqrt(r^2
-        // + alpha^2 + beta^2).
-        std::size_t N = u.size();
-        ublas::bounded_vector<T, 8> photon;
-        T photon_time;
-        if (int status = this->initializePhoton(photon, photon_time, alpha, beta, r_observer, power2(r_observer),
-                                                theta_observer, sin_theta_observer);
-            status != StatusCode::SUCCESS) {
-            return status;
-        }
-        const T e_1 = 1. / energy(photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN);
-        const T l = angularMomentum(photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN) * e_1, l2 = power2(l);
-        const T q2 = carterConstant(photon, 0., TimeSystem::T, DynamicalSystem::LAGRANGIAN) * power2(e_1);
-        const T u_obs = 1. / r_observer;
-        const T mu_obs = cos_theta_observer;
-        // U=1+[a^2−q^2−l^2]u^2+2[(a−l)^2+q^2]u^3−a^2q^2u^4
-        ublas::vector<T> I_u_0(N), I_u_1(N);
-        I_u_1 = ublas::zero_vector<T>(N);
-        ublas::vector<T> int_u_plus_0(N), int_u_plus_1(N);
-        ublas::vector<T> int_u_minus_0(N), int_u_minus_1(N);
-        ublas::vector<T> int_u_2_0(N), int_u_2_1(N);
-        // uIntegral also returns the u^4 integrals; calcThetaPhi does not use them.
-        ublas::vector<T> int_u_4_0(N), int_u_4_1(N);
-        for (size_t i = 0; i < N; ++i) {
-            if (int status = uIntegral(a_, a2_, u_plus_1_, u_minus_1_, u_plus_, u_minus_, l, l2, q2, r_observer, u_obs, u[i],
-                                       I_u_0[i], I_u_1[i], int_u_plus_0[i], int_u_plus_1[i], int_u_minus_0[i], int_u_minus_1[i],
-                                       int_u_2_0[i], int_u_2_1[i], int_u_4_0[i], int_u_4_1[i]);
-                status != StatusCode::SUCCESS) {
-                break;
-            }
-        }
-        // M = q^2 + (a^2-q^2-l^2)*mu^2-a^2*mu^4
-        T M_minus_plus[2];
-        T delta_M, delta_M_plus;
-        if (int root_num = polySolveQuadratic(-a2_, (a_ + l) * (a_ - l) - q2, q2, M_minus_plus); root_num == 0) {
-            return StatusCode::FAILURE;
-        }
-        delta_M = sqrt(power2((a_ + l) * (a_ - l) - q2) + 4. * a2_ * q2) / a2_;
-        if (M_minus_plus[1] > 1.) {
-            M_minus_plus[1] = 1.;
-            delta_M_plus = 0.;
-        } else if (M_minus_plus[1] > 0.9) {
-            delta_M_plus = 2. * l2 / (a2_ + l2 + q2 + sqrt(power2(a2_ + l2 + q2) - 4. * a2_ * l2));
-        } else {
-            delta_M_plus = 1. - M_minus_plus[1];
-        }
-        T mu_plus, mu_minus;
-        T A, k, n;
-        T I_mu_0, I_mu_full_turn;
-        T I_t_mu_0, I_t_mu_full_turn;
-        T I_phi_mu_0, I_phi_mu_full_turn;
-        // Here the first turning point is determined by `beta` of the observer.
-        int alpha_1, alpha_2;
-        mu0Integral(a_, q2, M_minus_plus[1], M_minus_plus[0], delta_M, delta_M_plus, sign(beta), mu_obs, mu_plus, mu_minus, A,
-                    k, n, alpha_1, I_mu_0, I_mu_full_turn, I_t_mu_0, I_t_mu_full_turn, I_phi_mu_0, I_phi_mu_full_turn);
-        T mu_f_0, mu_f_1, sin_theta_0, sin_theta_1, t_mu, phi_mu_0, phi_mu_1;
-        for (size_t i = 0; i < N; ++i) {
-            if (int status = muFIntegral(a_, a2_, l, q2, M_minus_plus[1], M_minus_plus[0], delta_M, delta_M_plus, mu_plus,
-                                         mu_minus, I_u_0[i], I_mu_0, I_mu_full_turn, I_t_mu_0, I_t_mu_full_turn, I_phi_mu_0,
-                                         I_phi_mu_full_turn, A, k, n, alpha_1, alpha_2, mu_f_0, sin_theta_0, t_mu, phi_mu_0);
-                status != StatusCode::SUCCESS) {
-                return status;
-            }
-            theta_0[i] = atan2(sin_theta_0, mu_f_0);
-            const T phi_u_0 = u_r_ * ((l * u_plus_1_ + 2. * (a_ - l)) * int_u_plus_0[i] -
-                                      (l * u_minus_1_ + 2. * (a_ - l)) * int_u_minus_0[i]);
-            phi_0[i] = phi_u_0 + phi_mu_0;
-            if (!isfinite(phi_0[i])) {
-                return StatusCode::FAILURE;
-            }
-        }
-        for (size_t i = 0; i < N; ++i) {
-            if (I_u_1[i] == 0.) {
-                continue;
-            }
-            if (int status = muFIntegral(a_, a2_, l, q2, M_minus_plus[1], M_minus_plus[0], delta_M, delta_M_plus, mu_plus,
-                                         mu_minus, I_u_1[i], I_mu_0, I_mu_full_turn, I_t_mu_0, I_t_mu_full_turn, I_phi_mu_0,
-                                         I_phi_mu_full_turn, A, k, n, alpha_1, alpha_2, mu_f_1, sin_theta_1, t_mu, phi_mu_1);
-                status != StatusCode::SUCCESS) {
-                return status;
-            }
-            theta_1[i] = atan2(sin_theta_1, mu_f_1);
-            const T phi_u_1 = u_r_ * ((l * u_plus_1_ + 2. * (a_ - l)) * int_u_plus_1[i] -
-                                      (l * u_minus_1_ + 2. * (a_ - l)) * int_u_minus_1[i]);
-            phi_1[i] = phi_u_1 + phi_mu_1;
-            if (!isfinite(phi_1[i])) {
-                return StatusCode::FAILURE;
-            }
-        }
-        return StatusCode::SUCCESS;
     }
     int fastShadow(const T r_observer, const T theta_observer, const T sin_theta_observer, const T cos_theta_observer,
                    const T alpha, const T beta, const T r_min) const override {
@@ -1725,6 +2258,11 @@ class Kerr : public Metric<T> {
                    cos2_theta * (power2(-r_rho_2 * a_ * y[4] + (a2_ + r2 + r_rho_2 * a2_ * sin2_theta) * y[7]) * sin2_theta -
                                  a2_ * power2(r_rho_2 * (y[4] - a_ * sin2_theta * y[7]) - y[4]));
         } // dynamics == DynamicalSystem::HAMILTONIAN
+        if (y[7] == 0.) {
+            return power2(y[6]) + power2(cos(y[2])) * (a2_ * (mu2 - power2(1. - y[4])));
+        } else if (poleSign(y[2]) != 0) {
+            throw std::domain_error("Non-zero angular momentum with sin(theta) == 0.");
+        }
         return power2(y[6]) + power2(cos(y[2])) * (a2_ * (mu2 - power2(1. - y[4])) + power2(y[7] / sinTheta(y[2])));
     }
     // [ORB-05] formulas/orb/orbit.py
@@ -1770,8 +2308,13 @@ class Kerr : public Metric<T> {
                     (a2_ + r2 + r_rho_2 * a2_ * sin2_theta) * sin2_theta * y[7] * y[7];
         const T b = -2. * r_rho_2 * a_ * sin2_theta * y[7];
         const T c = r_rho_2 - 1.;
-        const T coefficient = 0.5 / a * (-b + sqrt(b * b - 4. * a * c));
-        if (!isfinite(coefficient)) {
+        T roots[2];
+        const int root_num = polySolveQuadratic(a, b, c, roots);
+        if (root_num == 0) {
+            return StatusCode::DOMAIN_ERROR;
+        }
+        const T coefficient = roots[root_num == 2 && a > 0. ? 1 : 0];
+        if (!isfinite(coefficient) || coefficient <= 0.) {
             return StatusCode::DOMAIN_ERROR;
         }
         y[4] = frequency;
@@ -1786,216 +2329,170 @@ class Kerr : public Metric<T> {
                              TimeSystem time, DynamicalSystem dynamics,
                              MotionMode motion = MotionMode::GEODESIC) const override {
         using std::cos, std::sin;
-        if (time == TimeSystem::T) {
-            if (dynamics == DynamicalSystem::LAGRANGIAN) {
-                if (motion == MotionMode::GEODESIC) {
-                    system = [a = this->a_, a2 = this->a2_,
-                              a4 = this->a4_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                              boost::numeric::ublas::bounded_vector<T, 8> &dydt, [[maybe_unused]] T t) {
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = y[5]; // dr/dt
-                        dydt[2] = y[6]; // d\theta/dt
-                        dydt[3] = y[7]; // d\phi/dt
-                        const T r = y[1], r2 = power2(r), r4 = power2(r2), a2_r2 = a2 + r2;
-                        const T sin_theta = sinTheta(y[2]), sin2_theta = power2(sin_theta), sin4_theta = power2(sin2_theta),
-                                cos_theta = cosTheta(y[2]), cos2_theta = power2(cos_theta),
-                                sin_theta_cos_theta = sin_theta * cos_theta, cot_theta = cos_theta / sin_theta;
-                        const T Delta = r2 - 2. * r + a2, Delta_1 = 1. / Delta;
-                        const T rho2 = r2 + a2 * cos2_theta, rho_2 = 1. / rho2, rho4 = power2(rho2), rho_4 = power2(rho_2),
-                                rho_6 = rho_2 * rho_4, r2_a2_cos2_theta = r2 - a2 * cos2_theta;
-                        const T dydt4 =
-                            2. * rho_4 *
-                            (Delta_1 * a2_r2 * r2_a2_cos2_theta * y[5] -
-                             2. * a2 * r * sin_theta_cos_theta * y[6] * (1. - a * sin2_theta * y[7]) -
-                             Delta_1 * a * (2. * r4 + r2 * rho2 + a2 * r2_a2_cos2_theta) * sin2_theta * y[5] * y[7]);
-                        // d^2\tau/dt^2=-(d\tau/dt)^3*(d^2t/d\tau^2)
-                        dydt[4] = dydt4 * y[4];
-                        // d^2r/dt^2=(d^2r/d\tau^2)*(d\tau/dt)^2+(dr/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                        dydt[5] = (-Delta * r2_a2_cos2_theta * power2(1. - a * sin2_theta * y[7]) -
-                                   (r * (a2 * sin2_theta - r) + a2 * cos2_theta) * Delta_1 * rho4 * power2(y[5]) +
-                                   2. * a2 * sin_theta_cos_theta * rho4 * y[5] * y[6] + r * Delta * rho4 * power2(y[6]) +
-                                   Delta * sin2_theta * r * rho4 * power2(y[7])) *
-                                      rho_6 +
-                                  dydt4 * y[5];
-                        // d^2\theta/dt^2=(d^2\theta/d\tau^2)*(d\tau/dt)^2+(d\theta/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                        dydt[6] =
-                            (2. * a2 * r * sin_theta_cos_theta -
-                             a2 * sin_theta_cos_theta * rho4 * (Delta_1 * power2(y[5]) - power2(y[6])) -
-                             2. * r * rho4 * y[5] * y[6] - 4. * a * r * sin_theta_cos_theta * a2_r2 * y[7] +
-                             sin_theta_cos_theta * (2. * a4 * r * sin4_theta + 4. * a2 * r * sin2_theta * rho2 + a2_r2 * rho4) *
-                                 power2(y[7])) *
-                                rho_6 +
-                            dydt4 * y[6];
-                        // d^2\phi/dt^2=(d^2\phi/d\tau^2)*(d\tau/dt)^2+(d\phi/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                        dydt[7] =
-                            (-2. * a * r2_a2_cos2_theta * Delta_1 * y[5] + 4. * a * r * cot_theta * y[6] -
-                             2. * Delta_1 * (r * rho4 - 2. * r2 * rho2 - r2_a2_cos2_theta * a2 * sin2_theta) * y[5] * y[7] -
-                             2. * cot_theta * (rho4 + 2. * a2 * r * sin2_theta) * y[6] * y[7]) *
-                                rho_4 +
-                            dydt4 * y[7];
-                    };
-                    return StatusCode::SUCCESS;
-                } else if (motion == MotionMode::CIRCULAR) {
-                    system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                boost::numeric::ublas::bounded_vector<T, 8> &dydt, [[maybe_unused]] T t) {
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = 0.;   // dr/dt
-                        dydt[2] = 0.;   // d\theta/dt
-                        dydt[3] = y[7]; // d\phi/dt
-                        dydt[4] = 0.;
-                        dydt[5] = 0.;
-                        dydt[6] = 0.;
-                        dydt[7] = 0.;
-                    };
-                    return StatusCode::SUCCESS;
-                } else if (motion == MotionMode::CONICAL) {
-                    system = [a = this->a_, a2 = this->a2_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                                            boost::numeric::ublas::bounded_vector<T, 8> &dydt,
-                                                            [[maybe_unused]] T t) {
-                        dydt[0] = y[4]; // d\tau/dt
-                        dydt[1] = y[5]; // dr/dt
-                        dydt[2] = 0.;   // d\theta/dt = 0.
-                        dydt[3] = y[7]; // d\phi/dt
-                        const T r = y[1], r2 = power2(r);
-                        const T sin2_theta = power2(sin(y[2]));
-                        const T Delta_1 = 1. / (r2 - 2. * r + a2);
-                        const T rho2 = r2 + a2 * power2(cos(y[2])), rho_2 = 1. / rho2;
-                        const T r_rho_2 = 2. * y[1] * rho_2;
-                        const T g00 = -(1. - r_rho_2), g11 = rho2 * Delta_1, g03 = -r_rho_2 * a * sin2_theta,
-                                g33 = (r2 + a2 - g03 * a) * sin2_theta;
-                        const T L_1 = y[4] / (g03 + g33 * y[7]), L_2 = power2(L_1);
-                        const T A = g33 * (g33 * L_2 + 1.), A_1 = 1. / A, B = 2. * g03 * (g33 * L_2 + 1.),
-                                C = g00 + g11 * power2(y[5]) + power2(g03) * L_2;
-                        const T dg00_dr = (2. - 4. * r2 * rho_2) * rho_2, dg11_dr = 2. * (r - g11 * (r - 1.)) * Delta_1,
-                                dg03_dr = -dg00_dr * a * sin2_theta, dg33_dr = 2. * r * sin2_theta - dg03_dr * a * sin2_theta;
-                        const T dA_dr = dg33_dr * (2. * g33 * L_2 + 1.),
-                                dB_dr = 2. * (dg03_dr * (g33 * L_2 + 1.) + g03 * dg33_dr * L_2),
-                                dC_dr = dg00_dr + dg11_dr * power2(y[5]) + 2. * g03 * dg03_dr * L_2;
-                        // d^2r/dt^2 = 0.
-                        dydt[5] = 0.;
-                        // d^2\theta/dt^2 = 0.
-                        dydt[6] = 0.;
-                        // d^2\phi/dt^2 = d(d\phi/dt)/dr * dr/dt
-                        dydt[7] =
-                            y[5] * A_1 *
-                            (-y[7] * dA_dr + 0.5 * (-dB_dr + (B * dB_dr - 2. * (A * dC_dr + C * dA_dr)) / (2. * A * y[7] + B)));
-                        // d^2\tau/dt^2 = d^2\tau/dtdr * dr/dt = d((g03 + g33 * d\phi/dt) / L)/dr * dr/dt
-                        dydt[4] = (y[5] * (dg03_dr + dg33_dr * y[7]) + g33 * dydt[7]) * L_1;
-                    };
-                    return StatusCode::SUCCESS;
-                }
-            } else if (dynamics == DynamicalSystem::HAMILTONIAN && motion == MotionMode::GEODESIC) {
-                system = [a = this->a_, a2 = this->a2_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                                        boost::numeric::ublas::bounded_vector<T, 8> &dydt,
-                                                        [[maybe_unused]] T t) {
-                    const T r = y[1], r2 = y[1] * y[1], a2_r2 = a2 + r2, pr2 = y[5] * y[5], ptheta2 = y[6] * y[6];
-                    const T E = 1. - y[4], E2 = E * E, delta_E2 = (2. - y[4]) * y[4], L2 = y[7] * y[7];
-                    const T sin_theta = sinTheta(y[2]), sin2_theta = sin_theta * sin_theta, sin_2_theta = 1. / sin2_theta,
-                            sin_4_theta = sin_2_theta * sin_2_theta, cos_theta = cosTheta(y[2]),
-                            cos2_theta = cos_theta * cos_theta;
-                    const T Delta = a2_r2 - 2. * r, Delta_1 = 1. / Delta, Delta_2 = Delta_1 * Delta_1;
-                    const T rho2 = r2 + a2 * cos2_theta, rho_2 = 1. / rho2, rho_4 = rho_2 * rho_2;
-                    const T Q = ptheta2 + cos2_theta * (a2 * delta_E2 + L2 * sin_2_theta);
-                    const T R =
-                        -a2_r2 * r2 * delta_E2 + E2 * 2. * r * a2 + 2. * r * r2 - Delta * Q - (r2 - 2. * r) * L2 -
-                        4. * r * a * E * y[7]; // R =power2(E * a2_r2 - a * y[7]) - Delta * (r2 +power2(y[7] - a * E) + Q);
-                    //[\tau,r,\theta>\pi/2?\theta-\pi:\theta,\phi,1+p_t,p_r,p_\theta,p_\phi]
-                    dydt[0] =
-                        rho2 * Delta / (a2_r2 * (E * a2_r2 - a * y[7]) + a * Delta * (y[7] - a * E * sin2_theta)); // d\tau/dt
-                    dydt[1] = Delta * rho_2 * y[5] * dydt[0];                                                      // dr/dt
-                    dydt[2] = rho_2 * y[6] * dydt[0];                                                              // d\theta/dt
-                    dydt[3] = (2. * E * a * r - y[7] * (a2 - Delta * (1. + cos2_theta * sin_2_theta))) * Delta_1 * rho_2 *
-                              dydt[0]; // d\phi/dt
-                    dydt[4] = 0.;
-                    dydt[5] =
-                        ((a2 * cos2_theta + r * a2 * sin2_theta - r2) * pr2 +
-                         ((-2. * delta_E2 * r2 - a2 * delta_E2 + 3. * r - L2 - Q) * r + a2 * E2 + L2 - 2. * a * E * y[7] + Q) *
-                             rho2 * Delta_1 -
-                         ((r - 1.) * rho2 + Delta * r) * R * Delta_2) *
-                        rho_4 * dydt[0];
-                    dydt[6] = (-(Delta * pr2 - R * Delta_1) * a2 * rho_2 + a2 * delta_E2 + L2 * sin_2_theta +
-                               cos2_theta * sin_4_theta * L2) *
-                              sin_theta * cos_theta * rho_2 * dydt[0];
-                    dydt[7] = 0.;
-                };
-                return StatusCode::SUCCESS;
-            }
-        } else if (time == TimeSystem::TAU) {
-            if (dynamics == DynamicalSystem::LAGRANGIAN) {
-                system = [a = this->a_, a2 = this->a2_, a4 = this->a4_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                                                        boost::numeric::ublas::bounded_vector<T, 8> &dydt,
-                                                                        [[maybe_unused]] T t) {
-                    dydt[0] = y[4]; // dt/d\tau
-                    dydt[1] = y[5]; // dr/d\tau
-                    dydt[2] = y[6]; // d\theta/d\tau
-                    dydt[3] = y[7]; // d\phi/d\tau
+        system = nullptr;
+        if (dynamics == DynamicalSystem::LAGRANGIAN) {
+            if (motion == MotionMode::GEODESIC) {
+                system = [a = this->a_, a2 = this->a2_, time](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                                                              boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
                     const T r = y[1], r2 = power2(r), a2_r2 = a2 + r2;
-                    const T sin_theta = sinTheta(y[2]), sin2_theta = power2(sin_theta), sin4_theta = power2(sin2_theta),
-                            cos_theta = cosTheta(y[2]), cos2_theta = power2(cos_theta),
-                            sin_theta_cos_theta = sin_theta * cos_theta, cot_theta = cos_theta / sin_theta;
+                    const T sin_theta = sinTheta(y[2]), cos_theta = cosTheta(y[2]), sin2_theta = power2(sin_theta),
+                            sin_theta_cos_theta = sin_theta * cos_theta;
                     const T Delta = r2 - 2. * r + a2, Delta_1 = 1. / Delta;
-                    const T rho2 = r2 + a2 * cos2_theta, rho_2 = 1. / rho2, rho4 = power2(rho2), rho_4 = power2(rho_2),
-                            rho_6 = rho_2 * rho_4, r2_a2_cos2_theta = r2 - a2 * cos2_theta;
-                    dydt[4] = -2. * rho_4 *
-                              (Delta_1 * a2_r2 * r2_a2_cos2_theta * y[5] * (y[4] - a * sin2_theta * y[7]) -
-                               2. * a2 * r * sin_theta_cos_theta * y[6] * (y[4] - a * sin2_theta * y[7]) -
-                               2. * Delta_1 * r2 * rho2 * a * sin2_theta * y[5] * y[7]);
-                    // d^2r/dt^2=(d^2r/d\tau^2)*(d\tau/dt)^2+(dr/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                    dydt[5] = (-Delta * r2_a2_cos2_theta * power2(y[4] - a * sin2_theta * y[7]) -
-                               (r * (a2 * sin2_theta - r) + a2 * cos2_theta) * Delta_1 * rho4 * power2(y[5]) +
-                               2. * a2 * sin_theta_cos_theta * rho4 * y[5] * y[6] + r * Delta * rho4 * power2(y[6]) +
-                               Delta * sin2_theta * r * rho4 * power2(y[7])) *
-                              rho_6;
-                    // d^2\theta/dt^2=(d^2\theta/d\tau^2)*(d\tau/dt)^2+(d\theta/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                    dydt[6] = (2. * a2 * r * sin_theta_cos_theta * power2(y[4]) -
-                               a2 * sin_theta_cos_theta * rho4 * (Delta_1 * power2(y[5]) - power2(y[6])) -
-                               2. * r * rho4 * y[5] * y[6] - 4. * a * r * sin_theta_cos_theta * a2_r2 * y[4] * y[7] +
-                               sin_theta_cos_theta *
-                                   (2. * a4 * r * sin4_theta + 4. * a2 * r * sin2_theta * rho2 + a2_r2 * rho4) * power2(y[7])) *
-                              rho_6;
-                    // d^2\phi/dt^2=(d^2\phi/d\tau^2)*(d\tau/dt)^2+(d\phi/dt)*(d^2\tau/dt^2)*(dt/d\tau)
-                    dydt[7] = (-2. * a * r2_a2_cos2_theta * Delta_1 * y[4] * y[5] + 4. * a * r * cot_theta * y[4] * y[6] -
-                               2. * Delta_1 * (r * rho4 - 2. * r2 * rho2 - r2_a2_cos2_theta * a2 * sin2_theta) * y[5] * y[7] -
-                               2. * cot_theta * (rho4 + 2. * a2 * r * sin2_theta) * y[6] * y[7]) *
-                              rho_4;
+                    const T a2_cos2_theta = a2 * power2(cos_theta), rho2 = r2 + a2_cos2_theta, rho_2 = 1. / rho2,
+                            r2_a2_cos2_theta = r2 - a2_cos2_theta;
+                    // b = (dt - a sin^2(theta) dphi) / (rho^2 ds), with s = t or tau.
+                    T b;
+                    if (time == TimeSystem::T) {
+                        b = (1. - a * sin2_theta * y[7]) * rho_2;
+                    } else {
+                        b = (y[4] - a * sin2_theta * y[7]) * rho_2;
+                    }
+                    const T c = a * b;
+                    // d = Gamma^t_{mu nu} (dx^mu/ds) (dx^nu/ds).
+                    const T d = 2. * rho_2 *
+                                (Delta_1 * y[5] * (a2_r2 * r2_a2_cos2_theta * b - 2. * r2 * a * sin2_theta * y[7]) -
+                                 2. * a * r * sin_theta_cos_theta * c * y[6]);
+                    const T dr2_Delta = power2(y[5]) * Delta_1, dtheta2 = power2(y[6]), dphi2 = power2(y[7]);
+                    dydt[0] = y[4];
+                    dydt[1] = y[5];
+                    dydt[2] = y[6];
+                    dydt[3] = y[7];
+                    dydt[5] = rho_2 * (Delta * (r * (dtheta2 + sin2_theta * dphi2) - r2_a2_cos2_theta * power2(b)) +
+                                       (r2_a2_cos2_theta - r * a2 * sin2_theta) * dr2_Delta +
+                                       2. * a2 * sin_theta_cos_theta * y[5] * y[6]);
+                    dydt[6] = rho_2 * (sin_theta_cos_theta *
+                                           (2. * r * c * (c - 2. * y[7]) + a2_r2 * dphi2 + a2 * (dtheta2 - dr2_Delta)) -
+                                       2. * r * y[5] * y[6]);
+                    if (time == TimeSystem::T) {
+                        dydt[4] = d * y[4];
+                        dydt[5] += d * y[5];
+                        dydt[6] += d * y[6];
+                    } else {
+                        dydt[4] = -d;
+                    }
+                    const T rho_4 = power2(rho_2);
+                    if (poleSign(y[2]) != 0) {
+                        const T polar_term = (a2 - 3. * r2) * rho_2 * y[5];
+                        if (time == TimeSystem::T) {
+                            dydt[7] = 2. * a * rho_4 * polar_term;
+                        } else {
+                            dydt[7] = 2. * a * rho_4 * (polar_term * y[4] + r * dydt[4]);
+                        }
+                    } else {
+                        const T cot_theta = cos_theta / sin_theta, rho4 = power2(rho2);
+                        const T e = -2. * a * r2_a2_cos2_theta * Delta_1, f = 4. * a * r * cot_theta;
+                        if (time == TimeSystem::T) {
+                            dydt[7] =
+                                (e * y[5] + f * y[6] -
+                                 2. * Delta_1 * (r * rho4 - 2. * r2 * rho2 - r2_a2_cos2_theta * a2 * sin2_theta) * y[5] * y[7] -
+                                 2. * cot_theta * (rho4 + 2. * a2 * r * sin2_theta) * y[6] * y[7]) *
+                                    rho_4 +
+                                d * y[7];
+                        } else {
+                            dydt[7] =
+                                (e * y[4] * y[5] + f * y[4] * y[6] -
+                                 2. * Delta_1 * (r * rho4 - 2. * r2 * rho2 - r2_a2_cos2_theta * a2 * sin2_theta) * y[5] * y[7] -
+                                 2. * cot_theta * (rho4 + 2. * a2 * r * sin2_theta) * y[6] * y[7]) *
+                                rho_4;
+                        }
+                    }
                 };
                 return StatusCode::SUCCESS;
-            } else if (dynamics == DynamicalSystem::HAMILTONIAN) {
-                system = [a = this->a_, a2 = this->a2_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
-                                                        boost::numeric::ublas::bounded_vector<T, 8> &dydt,
-                                                        [[maybe_unused]] T t) {
-                    const T r = y[1], r2 = power2(y[1]), a2_r2 = a2 + r2, pr2 = power2(y[5]), ptheta2 = power2(y[6]);
-                    const T E = 1. - y[4], E2 = power2(E), delta_E2 = (2. - y[4]) * y[4], L2 = power2(y[7]);
-                    const T sin_theta = sinTheta(y[2]), sin2_theta = power2(sin_theta), sin_2_theta = 1. / sin2_theta,
-                            sin_4_theta = power2(sin_2_theta), cos_theta = cosTheta(y[2]), cos2_theta = power2(cos_theta);
-                    const T Delta = a2_r2 - 2. * r, Delta_1 = 1. / Delta, Delta_2 = power2(Delta_1);
-                    const T rho2 = r2 + a2 * cos2_theta, rho_2 = 1. / rho2, rho_4 = power2(rho_2);
-                    const T Q = ptheta2 + cos2_theta * (a2 * delta_E2 + L2 * sin_2_theta);
-                    const T R =
-                        -a2_r2 * r2 * delta_E2 + E2 * 2. * r * a2 + 2. * r * r2 - Delta * Q - (r2 - 2. * r) * L2 -
-                        4. * r * a * E * y[7]; // R =power2(E * a2_r2 - a * y[7]) - Delta * (r2 +power2(y[7] - a * E) + Q);
-                    //[t,r,\theta>\pi/2?\theta-\pi:\theta,\phi,1+p_t,p_r,p_\theta,p_\phi]
-                    dydt[0] = (a2_r2 * (E * a2_r2 - a * y[7]) * Delta_1 + a * (y[7] - a * E * sin2_theta)) * rho_2; // dt/d\tau
-                    dydt[1] = Delta * rho_2 * y[5];                                                                 // dr/d\tau
-                    dydt[2] = rho_2 * y[6]; // d\theta/d\tau
-                    dydt[3] = (2. * E * a * r - y[7] * (a2 - Delta * (1. + cos2_theta * sin_2_theta))) * Delta_1 *
-                              rho_2; // d\phi/d\tau
+            }
+            if (motion == MotionMode::CIRCULAR) {
+                system = [](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                            boost::numeric::ublas::bounded_vector<T, 8> &dydt, T) {
+                    dydt[0] = y[4];
+                    dydt[1] = 0.;
+                    dydt[2] = 0.;
+                    dydt[3] = y[7];
                     dydt[4] = 0.;
-                    dydt[5] =
-                        ((a2 * cos2_theta + r * a2 * sin2_theta - r2) * pr2 +
-                         ((-2. * delta_E2 * r2 - a2 * delta_E2 + 3. * r - L2 - Q) * r + a2 * E2 + L2 - 2. * a * E * y[7] + Q) *
-                             rho2 * Delta_1 -
-                         ((r - 1.) * rho2 + Delta * r) * R * Delta_2) *
-                        rho_4;
-                    dydt[6] = (-(Delta * pr2 - R * Delta_1) * a2 * rho_2 + a2 * delta_E2 + L2 * sin_2_theta +
-                               cos2_theta * sin_4_theta * L2) *
-                              sin_theta * cos_theta * rho_2;
+                    dydt[5] = 0.;
+                    dydt[6] = 0.;
                     dydt[7] = 0.;
                 };
                 return StatusCode::SUCCESS;
             }
+            if (time != TimeSystem::T) {
+                return StatusCode::NOT_IMPLEMENTED;
+            }
+            if (motion == MotionMode::CONICAL) {
+                system = [a = this->a_, a2 = this->a2_](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                                                        boost::numeric::ublas::bounded_vector<T, 8> &dydt,
+                                                        [[maybe_unused]] T t) {
+                    dydt[0] = y[4]; // d\tau/dt
+                    dydt[1] = y[5]; // dr/dt
+                    dydt[2] = 0.;   // d\theta/dt = 0.
+                    dydt[3] = y[7]; // d\phi/dt
+                    const T r = y[1], r2 = power2(r);
+                    const T sin2_theta = power2(sin(y[2]));
+                    const T Delta_1 = 1. / (r2 - 2. * r + a2);
+                    const T rho2 = r2 + a2 * power2(cos(y[2])), rho_2 = 1. / rho2;
+                    const T r_rho_2 = 2. * y[1] * rho_2;
+                    const T g00 = -(1. - r_rho_2), g11 = rho2 * Delta_1, g03 = -r_rho_2 * a * sin2_theta,
+                            g33 = (r2 + a2 - g03 * a) * sin2_theta;
+                    const T L_1 = y[4] / (g03 + g33 * y[7]), L_2 = power2(L_1);
+                    const T A = g33 * (g33 * L_2 + 1.), A_1 = 1. / A, B = 2. * g03 * (g33 * L_2 + 1.),
+                            C = g00 + g11 * power2(y[5]) + power2(g03) * L_2;
+                    const T dg00_dr = (2. - 4. * r2 * rho_2) * rho_2, dg11_dr = 2. * (r - g11 * (r - 1.)) * Delta_1,
+                            dg03_dr = -dg00_dr * a * sin2_theta, dg33_dr = 2. * r * sin2_theta - dg03_dr * a * sin2_theta;
+                    const T dA_dr = dg33_dr * (2. * g33 * L_2 + 1.),
+                            dB_dr = 2. * (dg03_dr * (g33 * L_2 + 1.) + g03 * dg33_dr * L_2),
+                            dC_dr = dg00_dr + dg11_dr * power2(y[5]) + 2. * g03 * dg03_dr * L_2;
+                    // d^2r/dt^2 = 0.
+                    dydt[5] = 0.;
+                    // d^2\theta/dt^2 = 0.
+                    dydt[6] = 0.;
+                    // d^2\phi/dt^2 = d(d\phi/dt)/dr * dr/dt
+                    dydt[7] =
+                        y[5] * A_1 *
+                        (-y[7] * dA_dr + 0.5 * (-dB_dr + (B * dB_dr - 2. * (A * dC_dr + C * dA_dr)) / (2. * A * y[7] + B)));
+                    // d^2\tau/dt^2 = d^2\tau/dtdr * dr/dt = d((g03 + g33 * d\phi/dt) / L)/dr * dr/dt
+                    dydt[4] = (y[5] * (dg03_dr + dg33_dr * y[7]) + g33 * dydt[7]) * L_1;
+                };
+                return StatusCode::SUCCESS;
+            }
+        } else if (motion == MotionMode::GEODESIC) {
+            system = [a = this->a_, time](const boost::numeric::ublas::bounded_vector<T, 8> &y,
+                                          boost::numeric::ublas::bounded_vector<T, 8> &dydt, [[maybe_unused]] T t) {
+                const T E = 1. - y[4], E2 = power2(E), L = y[7];
+                const T r = y[1], r2 = power2(r), a2 = power2(a), pr2 = power2(y[5]);
+                const T sin_theta = sinTheta(y[2]), sin2_theta = power2(sin_theta), cos_theta = cosTheta(y[2]);
+                const T a2_cos2_theta = a2 * power2(cos_theta), rho2 = r2 + a2_cos2_theta, rho_2 = 1. / rho2;
+                const T Delta = r2 + a2 - 2. * r;
+                // b = P / Delta - E, evaluated without subtracting nearly equal terms at large r.
+                const T b = (2. * r * E - a * L) / Delta, b2 = power2(b);
+                T Phi_theta = 0.;
+                if (L != 0.) {
+                    if (poleSign(y[2]) != 0) {
+                        throw std::domain_error("Non-zero angular momentum with sin(theta) == 0.");
+                    }
+                    Phi_theta = L / sin2_theta;
+                }
+                const T c = power2(y[6]) + L * Phi_theta - Delta * b2;
+                const T d = (2. * r * E2 - Delta * pr2 - c) * rho_2; // -2H - E^2
+                const T rho2_ut = E * rho2 + 2. * r * (E + b);
+                T factor;
+                if (time == TimeSystem::T) {
+                    factor = 1. / rho2_ut;
+                    dydt[0] = rho2 * factor; // dlambda/dt
+                } else {
+                    factor = rho_2;
+                    dydt[0] = rho2_ut * factor; // dt/dlambda
+                }
+                dydt[1] = Delta * y[5] * factor;
+                dydt[2] = y[6] * factor;
+                dydt[3] = (a * b + Phi_theta) * factor;
+                dydt[4] = 0.;
+                dydt[5] = (2. * E * b - (r - 1.) * b2 +
+                           ((a2_cos2_theta - r2) * (E2 + pr2) + r * (c + a2 * sin2_theta * pr2)) * rho_2) *
+                          factor;
+                dydt[6] = (a2 * d * sin_theta + Phi_theta * (Phi_theta * sin_theta)) * cos_theta * factor;
+                dydt[7] = 0.;
+            };
+            return StatusCode::SUCCESS;
         }
-        throw std::logic_error("Kerr::getIntegrationSystem() invaild");
+        return StatusCode::NOT_IMPLEMENTED;
     }
     // [ORB-17] formulas/met/kerr.py
     T innermostStableCircularOrbitRadius(bool prograde) const override {
@@ -2023,7 +2520,22 @@ struct KerrFastTraceParameters {
     T t_, tau_;
     int u_dir_, mu_dir_;
     int turning_point_branch_;
-    /// Hamiltonian endpoint of the last successful photonAtMinoTime call.
+    // Intermediate results belong to the last successful position evaluation.
+    boost::numeric::ublas::bounded_vector<T, 3> xy_gamma_;
+    bool integrals_valid_ = false;
+    T l_, q2_, phi_f_;
+
+    // Radial inverse and the factorization used for the remaining time integrals.
+    std::array<T, 4> r_roots_;
+    int root_num_;
+    T m_, quadratic1_, quadratic2_;
+    T u_f_, du_dgamma_, u_turn_, u_integral_end_, delta_gamma_;
+    T I_u_plus_, I_u_minus_, I_double_;
+
+    // Polar inverse and Jacobi addition terms.
+    T mu_f_, dmu_dgamma_, A_mu_, k_mu_, psi_mu_, sn_mu_, sn_product_, a2_M_minus_;
+
+    /// Hamiltonian endpoint of the last completed photon.
     boost::numeric::ublas::bounded_vector<T, 8> photon_hit_;
     bool photon_hit_valid_ = false;
     KerrFastTraceParameters(const Kerr<T> *kerr, T r, T r2, T u_obs, T u_obj, T mu_obs, T mu_obj, T theta_obs, T sin_theta_obs,

@@ -98,20 +98,21 @@ bool trustRegionStep(T rho, T step_norm, T &trust_region_radius) {
 
 template <typename T, std::size_t N, typename Parameter>
 class NonlinearSystemSolver {
+  public:
+    using Vector = boost::numeric::ublas::bounded_vector<T, N>;
+    using Matrix = boost::numeric::ublas::bounded_matrix<T, N, N>;
+    // A null matrix requests only the residual, including at finite-difference samples.
+    using Function = int (*)(const Vector &, Vector &, Matrix *, Parameter &);
+
   protected:
-    boost::numeric::ublas::bounded_vector<T, N> x_;
-    boost::numeric::ublas::bounded_vector<T, N> f_;
-    boost::numeric::ublas::bounded_vector<T, N> dx_;
+    Vector x_, f_, dx_;
     std::bitset<N> analytic_columns_{};
-    int (*function_)(const boost::numeric::ublas::bounded_vector<T, N> &, boost::numeric::ublas::bounded_vector<T, N> &,
-                     Parameter &);
+    Function function_;
     Parameter &function_parameters_;
 
   public:
-    NonlinearSystemSolver(int (*function)(const boost::numeric::ublas::bounded_vector<T, N> &,
-                                          boost::numeric::ublas::bounded_vector<T, N> &, Parameter &),
-                          Parameter &params)
-        : function_(function), function_parameters_(params) {}
+    NonlinearSystemSolver(Function function, Parameter &params, std::bitset<N> analytic_columns = {})
+        : analytic_columns_(analytic_columns), function_(function), function_parameters_(params) {}
     virtual int iterate() = 0;
     int solve(T absolute_accuracy, std::size_t max_iteration) {
         while (true) {
@@ -168,12 +169,36 @@ class NonlinearSystemSolver {
     const boost::numeric::ublas::bounded_vector<T, N> &lastStep() { return dx_; }
     const Parameter &parameter() { return function_parameters_; }
     int eval() { return eval(x_, f_); }
-    virtual int eval(const boost::numeric::ublas::bounded_vector<T, N> &x, boost::numeric::ublas::bounded_vector<T, N> &f) {
-        auto status = function_(x, f, function_parameters_);
+    int eval(const Vector &x, Vector &f) {
+        const int status = function_(x, f, nullptr, function_parameters_);
         if (status != StatusCode::SUCCESS) {
             return status;
-        } else if (!std::ranges::all_of(f, boost::math::isfinite<T>)) {
+        }
+        return std::ranges::all_of(f, boost::math::isfinite<T>) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
+    }
+    /// Evaluate the center once. Bit j marks a complete column supplied by the callback.
+    int eval(const Vector &x, Vector &f, Matrix &jacobian) {
+        if (analytic_columns_.none()) {
+            return eval(x, f);
+        }
+        for (std::size_t j = 0; j < N; ++j) {
+            if (analytic_columns_[j]) {
+                for (std::size_t i = 0; i < N; ++i) {
+                    jacobian(i, j) = std::numeric_limits<T>::quiet_NaN();
+                }
+            }
+        }
+        if (int status = function_(x, f, &jacobian, function_parameters_); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        if (!std::ranges::all_of(f, boost::math::isfinite<T>)) {
             return StatusCode::NUMERIC_ERROR;
+        }
+        for (std::size_t j = 0; j < N; ++j) {
+            if (analytic_columns_[j] &&
+                !std::ranges::all_of(boost::numeric::ublas::column(jacobian, j), boost::math::isfinite<T>)) {
+                return StatusCode::NUMERIC_ERROR;
+            }
         }
         return StatusCode::SUCCESS;
     }
@@ -381,61 +406,6 @@ class NonlinearSystemSolver {
     }
 };
 
-/// Base for systems that supply selected Jacobian columns alongside the residual.
-template <typename T, std::size_t N, typename Parameter>
-class NonlinearSystemAnalyticSolver : public NonlinearSystemSolver<T, N, Parameter> {
-  public:
-    using Vector = boost::numeric::ublas::bounded_vector<T, N>;
-    using Matrix = boost::numeric::ublas::bounded_matrix<T, N, N>;
-    using Function = int (*)(const Vector &, Vector &, Matrix *, Parameter &);
-
-  private:
-    Function analytic_function_;
-
-  public:
-    NonlinearSystemAnalyticSolver(Function function, Parameter &params, std::bitset<N> analytic_columns)
-        : NonlinearSystemSolver<T, N, Parameter>(nullptr, params), analytic_function_(function) {
-        this->analytic_columns_ = analytic_columns;
-    }
-
-    using NonlinearSystemSolver<T, N, Parameter>::eval;
-
-    /// Finite differences, including the Hessian of half the squared residual norm, only need residuals.
-    int eval(const Vector &x, Vector &f) override {
-        if (int status = analytic_function_(x, f, nullptr, this->function_parameters_); status != StatusCode::SUCCESS) {
-            return status;
-        }
-        return std::ranges::all_of(f, boost::math::isfinite<T>) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
-    }
-
-    /// Evaluate the center once. Bit j marks a complete column supplied by the callback.
-    int eval(const Vector &x, Vector &f, Matrix &jacobian) {
-        if (this->analytic_columns_.none()) {
-            return eval(x, f);
-        }
-        for (std::size_t j = 0; j < N; ++j) {
-            if (this->analytic_columns_[j]) {
-                for (std::size_t i = 0; i < N; ++i) {
-                    jacobian(i, j) = std::numeric_limits<T>::quiet_NaN();
-                }
-            }
-        }
-        if (int status = analytic_function_(x, f, &jacobian, this->function_parameters_); status != StatusCode::SUCCESS) {
-            return status;
-        }
-        if (!std::ranges::all_of(f, boost::math::isfinite<T>)) {
-            return StatusCode::NUMERIC_ERROR;
-        }
-        for (std::size_t j = 0; j < N; ++j) {
-            if (this->analytic_columns_[j] &&
-                !std::ranges::all_of(boost::numeric::ublas::column(jacobian, j), boost::math::isfinite<T>)) {
-                return StatusCode::NUMERIC_ERROR;
-            }
-        }
-        return StatusCode::SUCCESS;
-    }
-};
-
 template <typename T, std::size_t N, typename Parameter>
 class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Parameter> {
   protected:
@@ -451,9 +421,7 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
     boost::numeric::ublas::bounded_vector<T, N> f_next_;
 
   public:
-    DirectionMultiFunctionSolver(int (*function)(const boost::numeric::ublas::bounded_vector<T, N> &,
-                                                 boost::numeric::ublas::bounded_vector<T, N> &, Parameter &),
-                                 Parameter &params)
+    DirectionMultiFunctionSolver(typename NonlinearSystemSolver<T, N, Parameter>::Function function, Parameter &params)
         : NonlinearSystemSolver<T, N, Parameter>(function, params) {
         static_assert(N == 2, "N == 2 is required.");
     }
@@ -483,7 +451,7 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
             this->f_ = f_trial_;
             directional_num_ = 1;
             f_norm_square_ = min_norm_square;
-            central_angle_ = modBy2Pi(next_angle);
+            central_angle_ = wrapToPi(next_angle);
             return StatusCode::SUCCESS;
         };
         this->dx_[0] = cos(central_angle_);
@@ -536,7 +504,7 @@ class DirectionMultiFunctionSolver : public NonlinearSystemSolver<T, N, Paramete
         reverse_step_length_ *= 0.5;
         directional_num_ += 2;
         min_delta_angle_ *= 0.5;
-        central_angle_ = modBy2Pi(next_angle);
+        central_angle_ = wrapToPi(next_angle);
         return StatusCode::CONTINUE;
     }
 };
