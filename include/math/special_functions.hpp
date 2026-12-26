@@ -12,32 +12,17 @@
 #include "math/scalar.hpp"
 
 namespace sbody {
+/**
+ * @brief Elliptic integral with four linear factors.
+ *
+ * Integrate `(a5 + b5 u)^(p5/2) / sqrt(U(u))` from `y` to `x` for `p5` equal to 0, -2 or -4.
+ * Here `U(u) = (a1 + b1 u)(a2 + b2 u)(a3 + b3 u)(a4 + b4 u)`.
+ * Use `(a4, b4) = (1, 0)` for a cubic radicand.
+ * The `regularize` flag is reserved for Taylor subtraction and currently has no effect.
+ */
 template <typename T>
-T carlsonRC(T x, T y) {
-    using std::sqrt;
-    if (y < 0.) {
-        return sqrt(x / (x - y)) * boost::math::ellint_rc(x - y, -y);
-    }
-    return boost::math::ellint_rc(x, y);
-}
-
-template <typename T>
-T carlsonRJ(T x, T y, T z, T p) {
-    if (p <= 0.) {
-        if ((x >= y && z >= x) || (x <= y && z <= x)) {
-            std::swap(x, y);
-        } else if ((z >= y && x >= z) || (z <= y && x <= z)) {
-            std::swap(y, z);
-        }
-        const T y_1 = 1. / y, y_p_1 = 1. / (y - p), gamma = y + (z - y) * (y - x) * y_p_1; // make sure gamma > 0.
-        return ((gamma - y) * boost::math::ellint_rj(x, y, z, gamma) -
-                3. * (boost::math::ellint_rf(x, y, z) - carlsonRC(x * z * y_1, p * gamma * y_1))) *
-               y_p_1;
-    }
-    return boost::math::ellint_rj(x, y, z, p);
-}
-template <typename T>
-T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T b3, T a4 = 1., T b4 = 0.) {
+T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T b3, T a4, T b4,
+                   [[maybe_unused]] bool regularize) {
     using std::sqrt;
     if (x == y) {
         return 0.;
@@ -62,8 +47,8 @@ T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T
     const T W2 = U2_12 - d13 * d14 * d25 * d15_1;
     const T Q2 = X52 * Y52 * W2 / power2(X1 * Y1);
     const T P2 = Q2 + d25 * d35 * d45 * d15_1;
-    const T RC_P2_Q2 = X1 * Y1 == 0. ? 0. : carlsonRC(P2, Q2);
-    const T I3 = 2. * (d12 * d13 * d14 * d15_1 / 3. * carlsonRJ(U2_12, U2_13, U2_14, W2) + RC_P2_Q2);
+    const T RC_P2_Q2 = X1 * Y1 == 0. ? 0. : boost::math::ellint_rc(P2, Q2);
+    const T I3 = 2. * (d12 * d13 * d14 * d15_1 / 3. * boost::math::ellint_rj(U2_12, U2_13, U2_14, W2) + RC_P2_Q2);
     if (p5 == -2) {
         return (b5 * I3 - b1 * I1) * d15_1;
     }
@@ -74,8 +59,17 @@ T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T
            b52 / (d15 * d25 * d35) * (X1 * X2 * X3 / (X4 * X52) - Y1 * Y2 * Y3 / (Y4 * Y52));
 }
 
+/**
+ * @brief Elliptic integral with one quadratic and two linear factors.
+ *
+ * Integrate `(a5 + b5 u)^(p5/2) / sqrt(U(u))` from `y` to `x` for `p5` equal to 0, -2 or -4.
+ * Here `U(u) = (a1 + b1 u)(f + g u + h u^2)(a4 + b4 u)`.
+ * Use `(a4, b4) = (1, 0)` for a cubic radicand.
+ * The `regularize` flag is reserved for Taylor subtraction and currently has no effect.
+ */
 template <typename T>
-T ellipticIntegral2Complex(int p5, T y, T x, T a5, T b5, T f, T g, T h, T a1, T b1, T a4 = 1., T b4 = 0.) {
+T ellipticIntegral2Complex(int p5, T y, T x, T a5, T b5, T f, T g, T h, T a1, T b1, T a4, T b4,
+                           [[maybe_unused]] bool regularize) {
     using std::sqrt;
     if (x == y) {
         return 0.;
@@ -105,9 +99,12 @@ T ellipticIntegral2Complex(int p5, T y, T x, T a5, T b5, T f, T g, T h, T a1, T 
     const T W2 = U2 - 0.5 * c2_11 * d45 * d15_1;
     const T Q2 = X52 * Y52 * W2 / power2(X1 * Y1);
     const T P2 = Q2 + 0.5 * c2_55 * d45 * d15_1;
-    const T RC_P2_Q2 = X1 * Y1 == 0. ? 0. : carlsonRC(P2, Q2);
-    const T I3 = 2. * (c11 / (3. * c55) * (4. * (W2p - M2) * carlsonRJ(M2, L2m, L2p, W2p) - 1.5 * I1 + 3. * carlsonRC(U2, W2)) +
-                       RC_P2_Q2);
+    const T RC_P2_Q2 = X1 * Y1 == 0. ? 0. : boost::math::ellint_rc(P2, Q2);
+    const T I3 =
+        2. *
+        (c11 / (3. * c55) *
+             (4. * (W2p - M2) * boost::math::ellint_rj(M2, L2m, L2p, W2p) - 1.5 * I1 + 3. * boost::math::ellint_rc(U2, W2)) +
+         RC_P2_Q2);
     if (p5 == -2) {
         return (b5 * I3 - b1 * I1) * d15_1;
     }
@@ -117,8 +114,16 @@ T ellipticIntegral2Complex(int p5, T y, T x, T a5, T b5, T f, T g, T h, T a1, T 
            b52 * 0.5 * c2_44 / (d15 * d45 * c2_55) * I2 + power2(b1 * d15_1) * (1. - 0.5 * c2_11 * b52 / (b12 * c2_55)) * I1 -
            b52 / (0.5 * d15 * c2_55) * (X1 * xi / (X4 * X52) - Y1 * eta / (Y4 * Y52));
 }
+
+/**
+ * @brief Elliptic integral with two quadratic factors.
+ *
+ * Integrate `(a5 + b5 u)^(p5/2) / sqrt(U(u))` from `y` to `x` for `p5` equal to 0, -2 or -4.
+ * Here `U(u) = (f1 + g1 u + h1 u^2)(f2 + g2 u + h2 u^2)`.
+ * The `regularize` flag is reserved for Taylor subtraction and currently has no effect.
+ */
 template <typename T>
-T ellipticIntegral4Complex(int p5, T y, T x, T a5, T b5, T f1, T g1, T h1, T f2, T g2, T h2) {
+T ellipticIntegral4Complex(int p5, T y, T x, T a5, T b5, T f1, T g1, T h1, T f2, T g2, T h2, [[maybe_unused]] bool regularize) {
     using std::sqrt;
     if (x == y) {
         return 0.;
@@ -166,8 +171,9 @@ T ellipticIntegral4Complex(int p5, T y, T x, T a5, T b5, T f1, T g1, T h1, T f2,
     const T V2 = mu * mu * (S2 + Lambda * U2);
     const T a = S * Omega2 / U + 2. * Lambda * U, a2 = a * a;
     const T b2 = (S2 / U2 + Lambda) * Omega2 * Omega2;
-    const T H = delta11_2 * psi * gamma1_1 * gamma1_1 * (carlsonRJ(M2, L2m, L2p, Omega2) / 3. + 0.5 * carlsonRC(a2, b2)) -
-                X * carlsonRC(T2, V2);
+    const T H = delta11_2 * psi * gamma1_1 * gamma1_1 *
+                    (boost::math::ellint_rj(M2, L2m, L2p, Omega2) / 3. + 0.5 * boost::math::ellint_rc(a2, b2)) -
+                X * boost::math::ellint_rc(T2, V2);
     if (p5 == -2) {
         return -2. * (b5 * H + beta15 * RF * gamma1_1);
     }

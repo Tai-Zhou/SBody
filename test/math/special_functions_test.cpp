@@ -7,9 +7,12 @@
 
 #include <cmath>
 
+#include <boost/math/constants/constants.hpp>
 #include <boost/math/special_functions/ellint_1.hpp>
 #include <boost/math/special_functions/ellint_2.hpp>
 #include <boost/math/special_functions/ellint_3.hpp>
+#include <boost/math/special_functions/ellint_rc.hpp>
+#include <boost/math/special_functions/ellint_rj.hpp>
 #include <boost/math/special_functions/jacobi_elliptic.hpp>
 #include <boost/test/included/unit_test.hpp>
 
@@ -19,18 +22,22 @@ using namespace std;
 using namespace sbody;
 
 BOOST_AUTO_TEST_CASE(TestCarlsonRC) {
-    BOOST_CHECK_CLOSE_FRACTION(carlsonRC(static_cast<long double>(0.1), static_cast<long double>(-0.2)), 1.2022125790504758,
-                               1e-15);
-    BOOST_CHECK_CLOSE_FRACTION(carlsonRC(static_cast<long double>(1.0), static_cast<long double>(2.0)), 0.7853981633974483,
-                               1e-15);
-    BOOST_CHECK_CLOSE_FRACTION(carlsonRC(static_cast<long double>(0.5), static_cast<long double>(1.0)), 1.1107207345395915,
-                               1e-15);
+    BOOST_CHECK_CLOSE_FRACTION(boost::math::ellint_rc(static_cast<long double>(0.1), static_cast<long double>(-0.2)),
+                               1.2022125790504758, 1e-15);
+    BOOST_CHECK_CLOSE_FRACTION(boost::math::ellint_rc(static_cast<long double>(1.0), static_cast<long double>(2.0)),
+                               0.7853981633974483, 1e-15);
+    BOOST_CHECK_CLOSE_FRACTION(boost::math::ellint_rc(static_cast<long double>(0.5), static_cast<long double>(1.0)),
+                               1.1107207345395915, 1e-15);
 }
 
 BOOST_AUTO_TEST_CASE(TestCarlsonRJ) {
-    BOOST_CHECK_CLOSE_FRACTION(carlsonRJ(0.2l, 0.1l, 0.3l, 0.4l), 7.584662876718954, 1e-15);
-    BOOST_CHECK_CLOSE_FRACTION(carlsonRJ(1.0l, 2.0l, 3.0l, 4.0l), 0.2398480997495678l, 1e-15);
-    BOOST_CHECK_CLOSE_FRACTION(carlsonRJ(0.5l, 0.5l, 1.0l, 0.5l), 2.260648559158617l, 1e-15);
+    // For p = -1, partial fractions give 3/2 times the difference RC(0, -1) - RC(0, 1).
+    // The first term has zero Cauchy principal value.
+    BOOST_CHECK_CLOSE_FRACTION(boost::math::ellint_rj(0.0l, 1.0l, 1.0l, -1.0l),
+                               -0.75l * boost::math::constants::pi<long double>(), 1e-15);
+    BOOST_CHECK_CLOSE_FRACTION(boost::math::ellint_rj(0.2l, 0.1l, 0.3l, 0.4l), 7.584662876718954, 1e-15);
+    BOOST_CHECK_CLOSE_FRACTION(boost::math::ellint_rj(1.0l, 2.0l, 3.0l, 4.0l), 0.2398480997495678l, 1e-15);
+    BOOST_CHECK_CLOSE_FRACTION(boost::math::ellint_rj(0.5l, 0.5l, 1.0l, 0.5l), 2.260648559158617l, 1e-15);
 }
 
 BOOST_AUTO_TEST_CASE(TestEllint_1) {
@@ -54,37 +61,43 @@ BOOST_AUTO_TEST_CASE(TestEllint_2) {
 BOOST_AUTO_TEST_CASE(TestEllipticIntegral) {
     // Integral of (0.5+u)^(p5/2) / sqrt((1+u)(2+u)(3+u)(4+u)) from 0.1 to 0.2;
     // the reference values come from mpmath.quad.
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral(0, 0.1l, 0.2l, 0.5l, 1.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l),
-                               0.017600181810740477l, 1e-12);
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral(-2, 0.1l, 0.2l, 0.5l, 1.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l),
-                               0.027163810536225407l, 1e-12);
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral(-4, 0.1l, 0.2l, 0.5l, 1.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l),
-                               0.042007168764765724l, 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(
+        ellipticIntegral(0, 0.1l, 0.2l, 0.5l, 1.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l, false),
+        0.017600181810740477l, 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(
+        ellipticIntegral(-2, 0.1l, 0.2l, 0.5l, 1.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l, false),
+        0.027163810536225407l, 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(
+        ellipticIntegral(-4, 0.1l, 0.2l, 0.5l, 1.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l, false),
+        0.042007168764765724l, 1e-12);
 }
 
 BOOST_AUTO_TEST_CASE(TestEllipticIntegral2Complex) {
     // xi^2 = (2+u)(3+u), X1^2 = 1+u, X4^2 = 4+u: the same integral as TestEllipticIntegral.
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral2Complex(0, 0.1l, 0.2l, 0.5l, 1.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l),
-                               0.017600181810740477l, 1e-12);
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral2Complex(-2, 0.1l, 0.2l, 0.5l, 1.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l),
-                               0.027163810536225407l, 1e-12);
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral2Complex(-4, 0.1l, 0.2l, 0.5l, 1.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l),
-                               0.042007168764765724l, 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(
+        ellipticIntegral2Complex(0, 0.1l, 0.2l, 0.5l, 1.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l, false),
+        0.017600181810740477l, 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(
+        ellipticIntegral2Complex(-2, 0.1l, 0.2l, 0.5l, 1.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l, false),
+        0.027163810536225407l, 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(
+        ellipticIntegral2Complex(-4, 0.1l, 0.2l, 0.5l, 1.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l, false),
+        0.042007168764765724l, 1e-12);
 }
 
 BOOST_AUTO_TEST_CASE(TestEllipticIntegral4Complex) {
     // Coalescing conjugate pairs on a polar Kerr ray give the elementary integral of 1/(1+a^2 u^2).
     constexpr double A = 0.9;
     for (double g : {0., 1.e-10}) {
-        const double integral = ellipticIntegral4Complex(0, 0.01, 0.125, 1., 0., 1., -g, A * A, 1., g, A * A);
+        const double integral = ellipticIntegral4Complex(0, 0.01, 0.125, 1., 0., 1., -g, A * A, 1., g, A * A, false);
         BOOST_CHECK_SMALL(integral - (std::atan(0.125 * A) - std::atan(0.01 * A)) / A, 1e-14);
     }
     // xi1^2 = (1+u)(2+u), xi2^2 = (3+u)(4+u): the same integral as TestEllipticIntegral.
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(0, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l),
+    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(0, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l, false),
                                0.017600181810740477l, 1e-12);
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(-2, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l),
+    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(-2, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l, false),
                                0.027163810536225407l, 1e-12);
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(-4, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l),
+    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(-4, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l, false),
                                0.042007168764765724l, 1e-12);
 }
 
@@ -94,13 +107,14 @@ BOOST_AUTO_TEST_CASE(TestEllipticIntegralGeokerrPattern) {
     // int_0.1^0.2 du / (u sqrt((2+u)(5-u)(10-u)(20-u))) = 0.1108085561343723.
     // All three routines must agree with that value for p5 = -4.
     BOOST_CHECK_CLOSE_FRACTION(
-        ellipticIntegral(-4, 0.1l, 0.2l, 0.0l, 1.0l, 2.0l, 1.0l, 5.0l, -1.0l, 10.0l, -1.0l, 20.0l, -1.0l), 0.1108085561343723l,
-        1e-12);
-    BOOST_CHECK_CLOSE_FRACTION(
-        ellipticIntegral2Complex(-4, 0.1l, 0.2l, 0.0l, 1.0l, 50.0l, -15.0l, 1.0l, 2.0l, 1.0l, 20.0l, -1.0l),
+        ellipticIntegral(-4, 0.1l, 0.2l, 0.0l, 1.0l, 2.0l, 1.0l, 5.0l, -1.0l, 10.0l, -1.0l, 20.0l, -1.0l, false),
         0.1108085561343723l, 1e-12);
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(-4, 0.1l, 0.2l, 0.0l, 1.0l, 10.0l, 3.0l, -1.0l, 200.0l, -30.0l, 1.0l),
-                               0.1108085561343723l, 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(
+        ellipticIntegral2Complex(-4, 0.1l, 0.2l, 0.0l, 1.0l, 50.0l, -15.0l, 1.0l, 2.0l, 1.0l, 20.0l, -1.0l, false),
+        0.1108085561343723l, 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(
+        ellipticIntegral4Complex(-4, 0.1l, 0.2l, 0.0l, 1.0l, 10.0l, 3.0l, -1.0l, 200.0l, -30.0l, 1.0l, false),
+        0.1108085561343723l, 1e-12);
 }
 
 BOOST_AUTO_TEST_CASE(TestJacobiElliptic) {

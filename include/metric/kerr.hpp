@@ -233,13 +233,16 @@ class Kerr : public Metric<T> {
             if (const int root_num = polySolveCubic(T{0.}, c, d, r_roots.data()); root_num == 1) {
                 u_roots[0] = T{1.} / r_roots[0];
                 const T f = -d_1 * r_roots[0], g = f * r_roots[0];
-                I_u_0 = sqrt_d_1 * ellipticIntegral2Complex(0, u_obs, u_obj, T{1.}, T{0.}, f, g, T{1.}, -u_roots[0], T{1.});
-                I_u_plus_0 =
-                    sqrt_d_1 * -ellipticIntegral2Complex(-2, u_obs, u_obj, T{1.}, -u_plus_1, f, g, T{1.}, -u_roots[0], T{1.});
-                I_u_minus_0 =
-                    sqrt_d_1 * -ellipticIntegral2Complex(-2, u_obs, u_obj, T{1.}, -u_minus_1, f, g, T{1.}, -u_roots[0], T{1.});
-                I_u_2_0 = sqrt_d_1 * ellipticIntegral2Complex(-2, u_obs, u_obj, T{0.}, T{1.}, f, g, T{1.}, -u_roots[0], T{1.});
-                I_u_4_0 = sqrt_d_1 * ellipticIntegral2Complex(-4, u_obs, u_obj, T{0.}, T{1.}, f, g, T{1.}, -u_roots[0], T{1.});
+                I_u_0 = sqrt_d_1 * ellipticIntegral2Complex(0, u_obs, u_obj, T{1.}, T{0.}, f, g, T{1.}, -u_roots[0], T{1.},
+                                                            T{1.}, T{0.}, false);
+                I_u_plus_0 = sqrt_d_1 * -ellipticIntegral2Complex(-2, u_obs, u_obj, T{1.}, -u_plus_1, f, g, T{1.}, -u_roots[0],
+                                                                  T{1.}, T{1.}, T{0.}, false);
+                I_u_minus_0 = sqrt_d_1 * -ellipticIntegral2Complex(-2, u_obs, u_obj, T{1.}, -u_minus_1, f, g, T{1.},
+                                                                   -u_roots[0], T{1.}, T{1.}, T{0.}, false);
+                I_u_2_0 = sqrt_d_1 * ellipticIntegral2Complex(-2, u_obs, u_obj, T{0.}, T{1.}, f, g, T{1.}, -u_roots[0], T{1.},
+                                                              T{1.}, T{0.}, false);
+                I_u_4_0 = sqrt_d_1 * ellipticIntegral2Complex(-4, u_obs, u_obj, T{0.}, T{1.}, f, g, T{1.}, -u_roots[0], T{1.},
+                                                              T{1.}, T{0.}, false);
                 return StatusCode::SUCCESS;
             }
             // root_num == 3
@@ -253,41 +256,41 @@ class Kerr : public Metric<T> {
             }
             if (u_roots[1] >= u_plus) { // photon falls into the BH
                 I_u_0 = sqrt_d_1 * ellipticIntegral(0, u_obs, u_obj, T{1.}, T{0.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                    u_roots[2], T{-1.});
+                                                    u_roots[2], T{-1.}, T{1.}, T{0.}, false);
                 I_u_plus_0 = sqrt_d_1 * -ellipticIntegral(-2, u_obs, u_obj, T{1.}, -u_plus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                          T{1.}, u_roots[2], T{-1.});
+                                                          T{1.}, u_roots[2], T{-1.}, T{1.}, T{0.}, false);
                 I_u_minus_0 = sqrt_d_1 * -ellipticIntegral(-2, u_obs, u_obj, T{1.}, -u_minus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                           T{1.}, u_roots[2], T{-1.});
+                                                           T{1.}, u_roots[2], T{-1.}, T{1.}, T{0.}, false);
                 I_u_2_0 = sqrt_d_1 * ellipticIntegral(-2, u_obs, u_obj, T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                      u_roots[2], T{-1.});
+                                                      u_roots[2], T{-1.}, T{1.}, T{0.}, false);
                 I_u_4_0 = sqrt_d_1 * ellipticIntegral(-4, u_obs, u_obj, T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                      u_roots[2], T{-1.});
+                                                      u_roots[2], T{-1.}, T{1.}, T{0.}, false);
                 return StatusCode::SUCCESS;
             }
             aMinusPlusB(sqrt_d_1 * ellipticIntegral(0, u_obs, u_roots[1], T{1.}, T{0.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                    u_roots[2], T{-1.}),
+                                                    u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         sqrt_d_1 * ellipticIntegral(0, u_obj, u_roots[1], T{1.}, T{0.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                    u_roots[2], T{-1.}),
+                                                    u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         I_u_0, I_u_1);
             aMinusPlusB(sqrt_d_1 * -ellipticIntegral(-2, u_obs, u_roots[1], T{1.}, -u_plus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                     T{1.}, u_roots[2], T{-1.}),
+                                                     T{1.}, u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         sqrt_d_1 * -ellipticIntegral(-2, u_obj, u_roots[1], T{1.}, -u_plus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                     T{1.}, u_roots[2], T{-1.}),
+                                                     T{1.}, u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         I_u_plus_0, I_u_plus_1);
             aMinusPlusB(sqrt_d_1 * -ellipticIntegral(-2, u_obs, u_roots[1], T{1.}, -u_minus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                     T{1.}, u_roots[2], T{-1.}),
+                                                     T{1.}, u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         sqrt_d_1 * -ellipticIntegral(-2, u_obj, u_roots[1], T{1.}, -u_minus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                     T{1.}, u_roots[2], T{-1.}),
+                                                     T{1.}, u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         I_u_minus_0, I_u_minus_1);
             aMinusPlusB(sqrt_d_1 * ellipticIntegral(-2, u_obs, u_roots[1], T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                    u_roots[2], T{-1.}),
+                                                    u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         sqrt_d_1 * ellipticIntegral(-2, u_obj, u_roots[1], T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                    u_roots[2], T{-1.}),
+                                                    u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         I_u_2_0, I_u_2_1);
             aMinusPlusB(sqrt_d_1 * ellipticIntegral(-4, u_obs, u_roots[1], T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                    u_roots[2], T{-1.}),
+                                                    u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         sqrt_d_1 * ellipticIntegral(-4, u_obj, u_roots[1], T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                    u_roots[2], T{-1.}),
+                                                    u_roots[2], T{-1.}, T{1.}, T{0.}, false),
                         I_u_4_0, I_u_4_1);
             return StatusCode::SUCCESS;
         }
@@ -307,13 +310,16 @@ class Kerr : public Metric<T> {
                 // f(0) = 1, f(1) = -sqrt(e) * (d/e)^2 < 0
                 T{0.5}, T{0.0}, T{1.0}, std::numeric_limits<T>::digits);
             const T h2 = 1. / h1, g1 = d_e / (h2 - h1);
-            I_u_0 = sqrt_e_1 * ellipticIntegral4Complex(0, u_obs, u_obj, T{1.}, T{0.}, sqrt_e_1, g1, h1, sqrt_e_1, -g1, h2);
-            I_u_plus_0 =
-                sqrt_e_1 * -ellipticIntegral4Complex(-2, u_obs, u_obj, T{1.}, -u_plus_1, sqrt_e_1, g1, h1, sqrt_e_1, -g1, h2);
-            I_u_minus_0 =
-                sqrt_e_1 * -ellipticIntegral4Complex(-2, u_obs, u_obj, T{1.}, -u_minus_1, sqrt_e_1, g1, h1, sqrt_e_1, -g1, h2);
-            I_u_2_0 = sqrt_e_1 * ellipticIntegral4Complex(-2, u_obs, u_obj, T{0.}, T{1.}, sqrt_e_1, g1, h1, sqrt_e_1, -g1, h2);
-            I_u_4_0 = sqrt_e_1 * ellipticIntegral4Complex(-4, u_obs, u_obj, T{0.}, T{1.}, sqrt_e_1, g1, h1, sqrt_e_1, -g1, h2);
+            I_u_0 =
+                sqrt_e_1 * ellipticIntegral4Complex(0, u_obs, u_obj, T{1.}, T{0.}, sqrt_e_1, g1, h1, sqrt_e_1, -g1, h2, false);
+            I_u_plus_0 = sqrt_e_1 * -ellipticIntegral4Complex(-2, u_obs, u_obj, T{1.}, -u_plus_1, sqrt_e_1, g1, h1, sqrt_e_1,
+                                                              -g1, h2, false);
+            I_u_minus_0 = sqrt_e_1 * -ellipticIntegral4Complex(-2, u_obs, u_obj, T{1.}, -u_minus_1, sqrt_e_1, g1, h1, sqrt_e_1,
+                                                               -g1, h2, false);
+            I_u_2_0 =
+                sqrt_e_1 * ellipticIntegral4Complex(-2, u_obs, u_obj, T{0.}, T{1.}, sqrt_e_1, g1, h1, sqrt_e_1, -g1, h2, false);
+            I_u_4_0 =
+                sqrt_e_1 * ellipticIntegral4Complex(-4, u_obs, u_obj, T{0.}, T{1.}, sqrt_e_1, g1, h1, sqrt_e_1, -g1, h2, false);
             if (isfinite(I_u_0) && isfinite(I_u_plus_0) && isfinite(I_u_minus_0) && isfinite(I_u_2_0) && isfinite(I_u_4_0)) {
                 return StatusCode::SUCCESS;
             }
@@ -329,15 +335,15 @@ class Kerr : public Metric<T> {
             if (q2 < 0.) {
                 // root[0] < root[1] < 0.
                 I_u_0 = sqrt_e_1 * ellipticIntegral2Complex(0, u_obs, u_obj, T{1.}, T{0.}, f, g, T{1.}, -u_roots[0], T{1.},
-                                                            -u_roots[1], T{1.});
+                                                            -u_roots[1], T{1.}, false);
                 I_u_plus_0 = sqrt_e_1 * -ellipticIntegral2Complex(-2, u_obs, u_obj, T{1.}, -u_plus_1, f, g, T{1.}, -u_roots[0],
-                                                                  T{1.}, -u_roots[1], T{1.});
+                                                                  T{1.}, -u_roots[1], T{1.}, false);
                 I_u_minus_0 = sqrt_e_1 * -ellipticIntegral2Complex(-2, u_obs, u_obj, T{1.}, -u_minus_1, f, g, T{1.},
-                                                                   -u_roots[0], T{1.}, -u_roots[1], T{1.});
+                                                                   -u_roots[0], T{1.}, -u_roots[1], T{1.}, false);
                 I_u_2_0 = sqrt_e_1 * ellipticIntegral2Complex(-2, u_obs, u_obj, T{0.}, T{1.}, f, g, T{1.}, -u_roots[0], T{1.},
-                                                              -u_roots[1], T{1.});
+                                                              -u_roots[1], T{1.}, false);
                 I_u_4_0 = sqrt_e_1 * ellipticIntegral2Complex(-4, u_obs, u_obj, T{0.}, T{1.}, f, g, T{1.}, -u_roots[0], T{1.},
-                                                              -u_roots[1], T{1.});
+                                                              -u_roots[1], T{1.}, false);
                 if (isfinite(I_u_0) && isfinite(I_u_plus_0) && isfinite(I_u_minus_0) && isfinite(I_u_2_0) &&
                     isfinite(I_u_4_0)) {
                     return StatusCode::SUCCESS;
@@ -350,15 +356,15 @@ class Kerr : public Metric<T> {
             }
             if (u_roots[1] >= u_plus) { // photon falls into the BH
                 I_u_0 = sqrt_e_1 * ellipticIntegral2Complex(0, u_obs, u_obj, T{1.}, T{0.}, f, g, T{1.}, u_roots[1], T{-1.},
-                                                            -u_roots[0], T{1.});
+                                                            -u_roots[0], T{1.}, false);
                 I_u_plus_0 = sqrt_e_1 * -ellipticIntegral2Complex(-2, u_obs, u_obj, T{1.}, -u_plus_1, f, g, T{1.}, u_roots[1],
-                                                                  T{-1.}, -u_roots[0], T{1.});
+                                                                  T{-1.}, -u_roots[0], T{1.}, false);
                 I_u_minus_0 = sqrt_e_1 * -ellipticIntegral2Complex(-2, u_obs, u_obj, T{1.}, -u_minus_1, f, g, T{1.}, u_roots[1],
-                                                                   T{-1.}, -u_roots[0], T{1.});
+                                                                   T{-1.}, -u_roots[0], T{1.}, false);
                 I_u_2_0 = sqrt_e_1 * ellipticIntegral2Complex(-2, u_obs, u_obj, T{0.}, T{1.}, f, g, T{1.}, u_roots[1], T{-1.},
-                                                              -u_roots[0], T{1.});
+                                                              -u_roots[0], T{1.}, false);
                 I_u_4_0 = sqrt_e_1 * ellipticIntegral2Complex(-4, u_obs, u_obj, T{0.}, T{1.}, f, g, T{1.}, u_roots[1], T{-1.},
-                                                              -u_roots[0], T{1.});
+                                                              -u_roots[0], T{1.}, false);
                 if (isfinite(I_u_0) && isfinite(I_u_plus_0) && isfinite(I_u_minus_0) && isfinite(I_u_2_0) &&
                     isfinite(I_u_4_0)) {
                     return StatusCode::SUCCESS;
@@ -366,29 +372,29 @@ class Kerr : public Metric<T> {
                 return StatusCode::NUMERIC_ERROR;
             }
             aMinusPlusB(sqrt_e_1 * ellipticIntegral2Complex(0, u_obs, u_roots[1], T{1.}, T{0.}, f, g, T{1.}, u_roots[1], T{-1.},
-                                                            -u_roots[0], T{1.}),
+                                                            -u_roots[0], T{1.}, false),
                         sqrt_e_1 * ellipticIntegral2Complex(0, u_obj, u_roots[1], T{1.}, T{0.}, f, g, T{1.}, u_roots[1], T{-1.},
-                                                            -u_roots[0], T{1.}),
+                                                            -u_roots[0], T{1.}, false),
                         I_u_0, I_u_1);
             aMinusPlusB(sqrt_e_1 * -ellipticIntegral2Complex(-2, u_obs, u_roots[1], T{1.}, -u_plus_1, f, g, T{1.}, u_roots[1],
-                                                             T{-1.}, -u_roots[0], T{1.}),
+                                                             T{-1.}, -u_roots[0], T{1.}, false),
                         sqrt_e_1 * -ellipticIntegral2Complex(-2, u_obj, u_roots[1], T{1.}, -u_plus_1, f, g, T{1.}, u_roots[1],
-                                                             T{-1.}, -u_roots[0], T{1.}),
+                                                             T{-1.}, -u_roots[0], T{1.}, false),
                         I_u_plus_0, I_u_plus_1);
             aMinusPlusB(sqrt_e_1 * -ellipticIntegral2Complex(-2, u_obs, u_roots[1], T{1.}, -u_minus_1, f, g, T{1.}, u_roots[1],
-                                                             T{-1.}, -u_roots[0], T{1.}),
+                                                             T{-1.}, -u_roots[0], T{1.}, false),
                         sqrt_e_1 * -ellipticIntegral2Complex(-2, u_obj, u_roots[1], T{1.}, -u_minus_1, f, g, T{1.}, u_roots[1],
-                                                             T{-1.}, -u_roots[0], T{1.}),
+                                                             T{-1.}, -u_roots[0], T{1.}, false),
                         I_u_minus_0, I_u_minus_1);
             aMinusPlusB(sqrt_e_1 * ellipticIntegral2Complex(-2, u_obs, u_roots[1], T{0.}, T{1.}, f, g, T{1.}, u_roots[1],
-                                                            T{-1.}, -u_roots[0], T{1.}),
+                                                            T{-1.}, -u_roots[0], T{1.}, false),
                         sqrt_e_1 * ellipticIntegral2Complex(-2, u_obj, u_roots[1], T{0.}, T{1.}, f, g, T{1.}, u_roots[1],
-                                                            T{-1.}, -u_roots[0], T{1.}),
+                                                            T{-1.}, -u_roots[0], T{1.}, false),
                         I_u_2_0, I_u_2_1);
             aMinusPlusB(sqrt_e_1 * ellipticIntegral2Complex(-4, u_obs, u_roots[1], T{0.}, T{1.}, f, g, T{1.}, u_roots[1],
-                                                            T{-1.}, -u_roots[0], T{1.}),
+                                                            T{-1.}, -u_roots[0], T{1.}, false),
                         sqrt_e_1 * ellipticIntegral2Complex(-4, u_obj, u_roots[1], T{0.}, T{1.}, f, g, T{1.}, u_roots[1],
-                                                            T{-1.}, -u_roots[0], T{1.}),
+                                                            T{-1.}, -u_roots[0], T{1.}, false),
                         I_u_4_0, I_u_4_1);
             return StatusCode::SUCCESS;
         }
@@ -403,41 +409,41 @@ class Kerr : public Metric<T> {
         }
         if (u_roots[1] >= 1.) { // photon falls into the BH
             I_u_0 = sqrt_e_1 * ellipticIntegral(0, u_obs, u_obj, T{1.}, T{0.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                u_roots[2], T{-1.}, u_roots[3], T{-1.});
+                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}, false);
             I_u_plus_0 = sqrt_e_1 * -ellipticIntegral(-2, u_obs, u_obj, T{1.}, -u_plus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                      T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.});
+                                                      T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}, false);
             I_u_minus_0 = sqrt_e_1 * -ellipticIntegral(-2, u_obs, u_obj, T{1.}, -u_minus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                       T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.});
+                                                       T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}, false);
             I_u_2_0 = sqrt_e_1 * ellipticIntegral(-2, u_obs, u_obj, T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                  u_roots[2], T{-1.}, u_roots[3], T{-1.});
+                                                  u_roots[2], T{-1.}, u_roots[3], T{-1.}, false);
             I_u_4_0 = sqrt_e_1 * ellipticIntegral(-4, u_obs, u_obj, T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                  u_roots[2], T{-1.}, u_roots[3], T{-1.});
+                                                  u_roots[2], T{-1.}, u_roots[3], T{-1.}, false);
             return StatusCode::SUCCESS;
         }
         aMinusPlusB(sqrt_e_1 * ellipticIntegral(0, u_obs, u_roots[1], T{1.}, T{0.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     sqrt_e_1 * ellipticIntegral(0, u_obj, u_roots[1], T{1.}, T{0.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     I_u_0, I_u_1);
         aMinusPlusB(sqrt_e_1 * -ellipticIntegral(-2, u_obs, u_roots[1], T{1.}, -u_plus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                 T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                 T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     sqrt_e_1 * -ellipticIntegral(-2, u_obj, u_roots[1], T{1.}, -u_plus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                 T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                 T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     I_u_plus_0, I_u_plus_1);
         aMinusPlusB(sqrt_e_1 * -ellipticIntegral(-2, u_obs, u_roots[1], T{1.}, -u_minus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                 T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                 T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     sqrt_e_1 * -ellipticIntegral(-2, u_obj, u_roots[1], T{1.}, -u_minus_1, u_roots[1], T{-1.}, -u_roots[0],
-                                                 T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                 T{1.}, u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     I_u_minus_0, I_u_minus_1);
         aMinusPlusB(sqrt_e_1 * ellipticIntegral(-2, u_obs, u_roots[1], T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     sqrt_e_1 * ellipticIntegral(-2, u_obj, u_roots[1], T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     I_u_2_0, I_u_2_1);
         aMinusPlusB(sqrt_e_1 * ellipticIntegral(-4, u_obs, u_roots[1], T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     sqrt_e_1 * ellipticIntegral(-4, u_obj, u_roots[1], T{0.}, T{1.}, u_roots[1], T{-1.}, -u_roots[0], T{1.},
-                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}),
+                                                u_roots[2], T{-1.}, u_roots[3], T{-1.}, false),
                     I_u_4_0, I_u_4_1);
         return StatusCode::SUCCESS;
     }
@@ -450,20 +456,21 @@ class Kerr : public Metric<T> {
                 if (r_roots[3] == u_plus_1_) {
                     // Carlson's first linear factor must be distinct from the horizon pole.
                     return ellipticIntegral(power, u_lower, u_upper, a5, b5, T{1}, -r_roots[0], T{1}, -r_roots[3], T{1},
-                                            -r_roots[2], T{1}, -r_roots[1]);
+                                            -r_roots[2], T{1}, -r_roots[1], false);
                 }
                 const T u4 = 1. / r_roots[3];
                 return sqrt(u4) * ellipticIntegral(power, u_lower, u_upper, a5, b5, u4, T{-1}, T{1}, -r_roots[0], T{1},
-                                                   -r_roots[2], T{1}, -r_roots[1]);
+                                                   -r_roots[2], T{1}, -r_roots[1], false);
             }
             return ellipticIntegral(power, u_lower, u_upper, a5, b5, T{-1}, r_roots[2], T{1}, -r_roots[0], T{-1}, r_roots[3],
-                                    T{1}, -r_roots[1]);
+                                    T{1}, -r_roots[1], false);
         }
         if (root_num == 2) {
             return ellipticIntegral2Complex(power, u_lower, u_upper, a5, b5, T{1}, -2. * m, quadratic1, T{1}, -r_roots[0], T{1},
-                                            -r_roots[1]);
+                                            -r_roots[1], false);
         }
-        return ellipticIntegral4Complex(power, u_lower, u_upper, a5, b5, T{1}, -2. * m, quadratic1, T{1}, 2. * m, quadratic2);
+        return ellipticIntegral4Complex(power, u_lower, u_upper, a5, b5, T{1}, -2. * m, quadratic1, T{1}, 2. * m, quadratic2,
+                                        false);
     }
 
     T radialPathIntegral(int power, T a5, T b5, T u_obs, T u_f, T u_turn, bool turned, const std::array<T, 4> &r_roots,
@@ -908,16 +915,16 @@ class Kerr : public Metric<T> {
         }
         if (root_num == 1) {
             return ellipticIntegral2Complex(power, u_lower, u_upper, a5, b5, T{1}, r_cubic_roots[0],
-                                            c + power2(r_cubic_roots[0]), T{1}, -r_cubic_roots[0]);
+                                            c + power2(r_cubic_roots[0]), T{1}, -r_cubic_roots[0], T{1.}, T{0.}, false);
         }
         // Carlson's first linear factor must be distinct from the horizon pole.
         if (a5 * r_cubic_roots[2] == -b5) {
             return ellipticIntegral(power, u_lower, u_upper, a5, b5, T{1}, -r_cubic_roots[0], T{1}, -r_cubic_roots[2], T{1},
-                                    -r_cubic_roots[1]);
+                                    -r_cubic_roots[1], T{1.}, T{0.}, false);
         }
         // Use u_turn - u so that the endpoint factor vanishes exactly at the turn.
         return sqrt(u_turn) * ellipticIntegral(power, u_lower, u_upper, a5, b5, u_turn, T{-1}, T{1}, -r_cubic_roots[0], T{1},
-                                               -r_cubic_roots[1]);
+                                               -r_cubic_roots[1], T{1.}, T{0.}, false);
     }
 
     // Return the signed azimuth. A nonzero known_u_turn fixes a known tangent endpoint.
