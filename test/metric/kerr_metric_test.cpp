@@ -105,6 +105,7 @@ class KerrProbe : public Kerr<double> {
     using Kerr<double>::completePhoton;
     using Kerr<double>::equatorialIntegral;
     using Kerr<double>::fastTraceNearOpposition;
+    using Kerr<double>::radialSegmentIntegral;
     using Kerr<double>::Vector;
     using Kerr<double>::uIntegral;
 
@@ -140,6 +141,33 @@ class KerrProbe : public Kerr<double> {
 };
 
 } // namespace
+
+BOOST_AUTO_TEST_CASE(TestKerrRadialSegmentAtDistantObserver) {
+    // Integrate to the exact turn. References from 65-digit mpmath quadrature with u = 1/8 - z^2.
+    const KerrProbe kerr(0.9);
+    constexpr double U_OBS = 0x1p-36, U_TURN = 0.125;
+    const std::array<double, 4> real{-11., 1., 2., 8.}, mixed{-2., 8., 0., 0.};
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., U_OBS, U_TURN, real, 4, 0., 0., 0., true),
+                               23.71298245671267, RELATIVE_TOLERANCE);
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., U_OBS, U_TURN, real, 4, 0., 0., 0., true),
+                               68719476738.00681, RELATIVE_TOLERANCE);
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., U_OBS, U_TURN, mixed, 2, -3., 12., 0., true),
+                               23.46081180722595, RELATIVE_TOLERANCE);
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., U_OBS, U_TURN, mixed, 2, -3., 12., 0., true),
+                               68719476734.50074, RELATIVE_TOLERANCE);
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrRadialSegmentBetweenTurns) {
+    // Both endpoints are roots. Integrate with u = (1 + sin^2(z)) / 16 for the reference.
+    const KerrProbe kerr(0.9);
+    const std::array<double, 4> roots{-59., 8., 16., 35.};
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(0, 1., 0., 0.0625, 0.125, roots, 4, 0., 0., 0., false),
+                               0.07814053407156008, RELATIVE_TOLERANCE);
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., 0.0625, 0.125, roots, 4, 0., 0., 0., false),
+                               0.9469902653836287, RELATIVE_TOLERANCE);
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., 0.0625, 0.125, roots, 4, 0., 0., 0., false),
+                               12.102255739532657, RELATIVE_TOLERANCE);
+}
 
 BOOST_AUTO_TEST_CASE(TestKerrRadialMinoRoundTrip) {
     constexpr double U_OBS = 1e-5, U_OBJ = 0.08;

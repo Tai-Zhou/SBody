@@ -99,6 +99,28 @@ BOOST_AUTO_TEST_CASE(TestEllipticIntegralFifthFactor) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(TestEllipticIntegralRadialFactors) {
+    // References from 75-digit mpmath quadrature with u = 1/8 - z^2 at the turn.
+    // In the cubic case the first factor is constant, so b1 = 0.
+    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral(-4, 0x1p-36, 0.125, 0., 1., 1., 0., 1., -2., 0.125, -1., 1., 10., false),
+                               194368032002.22083, 1e-13);
+    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral(-2, 0x1p-36, 0.1, 0., -2., 1., -1., 1., -2., 0.125, -1., 1., 11., false),
+                               -0.5 * 64.87974930636282, 1e-13);
+
+    // A non-unit quadratic and a turn in the first linear factor.
+    for (double x : {0.1, 0.125}) {
+        const double I2 = x == 0.125 ? 27.090212024618108 : 26.355628682443854;
+        const double I4 = x == 0.125 ? 79350416782.46846 : 79350416776.10613;
+        for (double b5 : {1., -2.}) {
+            BOOST_CHECK_CLOSE_FRACTION(
+                ellipticIntegral2Complex(-2, 0x1p-36, x, 0., b5, 3., 18., 36., 0.125, -1., 2., 4., false), I2 / b5, 1e-13);
+            BOOST_CHECK_CLOSE_FRACTION(
+                ellipticIntegral2Complex(-4, 0x1p-36, x, 0., b5, 3., 18., 36., 0.125, -1., 2., 4., false), I4 / (b5 * b5),
+                1e-13);
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(TestEllipticIntegral) {
     // Integral of (0.5+u)^(p5/2) / sqrt((1+u)(2+u)(3+u)(4+u)) from 0.1 to 0.2;
     // the reference values come from mpmath.quad.

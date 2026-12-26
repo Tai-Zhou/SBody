@@ -5,9 +5,12 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 
 #include <boost/math/special_functions/ellint_rc.hpp>
+#include <boost/math/special_functions/ellint_rd.hpp>
 #include <boost/math/special_functions/ellint_rf.hpp>
 #include <boost/math/special_functions/ellint_rj.hpp>
 
@@ -19,7 +22,9 @@ namespace sbody {
  *
  * Integrate `(a5 + b5 u)^(p5/2) / sqrt(U(u))` from `y` to `x` for `p5` equal to 0, -2 or -4.
  * Here `U(u) = (a1 + b1 u)(a2 + b2 u)(a3 + b3 u)(a4 + b4 u)`.
- * Use `(a4, b4) = (1, 0)` for a cubic radicand.
+ * For a cubic radicand use a constant factor (1, 0). Keep factor 4 nonzero at both endpoints for p5 = -4.
+ * For positive intercepts and a fifth factor proportional to u, ordering b_i/a_i by slots 3, 2, 1, 4
+ * avoids subtractive cancellation in the Carlson arguments.
  * For `p5 == 0`, the fifth factor is ignored. Pass `(a5, b5) = (1, 0)` by convention.
  * For negative powers, `a5` and `b5` cannot both be zero. Invalid parameter combinations return NaN.
  * `regularize` requires `p5 < 0`, `a5 == 0` and `b5 != 0`. Taylor subtraction is not yet implemented.
@@ -47,21 +52,28 @@ T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T
     if (b5 == 0.) {
         return p5 == -2 ? I1 / a5 : I1 / a5 / a5;
     }
+    // Carlson's RC term assumes a positive fifth factor on the interval.
+    const bool negative_fifth_factor = a5 == 0. && b5 < 0. && y > 0. && x > y;
+    if (negative_fifth_factor) {
+        b5 = -b5;
+    }
     const T X52 = a5 + b5 * x, Y52 = a5 + b5 * y, b52 = b5 * b5;
     const T d15 = a1 * b5 - a5 * b1, d15_1 = 1. / d15, d25 = a2 * b5 - a5 * b2, d35 = a3 * b5 - a5 * b3,
             d45 = a4 * b5 - a5 * b4;
     const T W2 = U2_12 - d13 * d14 * d25 * d15_1;
-    const T Q2 = X52 * Y52 * W2 / power2(X1 * Y1);
-    const T P2 = Q2 + d25 * d35 * d45 * d15_1;
-    const T RC_P2_Q2 = X1 * Y1 == 0. ? 0. : boost::math::ellint_rc(P2, Q2);
+    T RC_P2_Q2 = 0.;
+    if (X1 != 0. && Y1 != 0.) {
+        const T Q2 = X52 * Y52 * W2 / power2(X1 * Y1);
+        RC_P2_Q2 = boost::math::ellint_rc(Q2 + d25 * d35 * d45 * d15_1, Q2);
+    }
     const T I3 = 2. * (d12 * d13 * d14 * d15_1 / 3. * boost::math::ellint_rj(U2_12, U2_13, U2_14, W2) + RC_P2_Q2);
     if (p5 == -2) {
-        return (b5 * I3 - b1 * I1) * d15_1;
+        return (b5 * I3 - b1 * I1) * (negative_fifth_factor ? -d15_1 : d15_1);
     }
     const T I2 = 2. * (d12 * d13 * boost::math::ellint_rd(U2_12, U2_13, U2_14) / 3. + X1 * Y1 / (X4 * Y4 * sqrt(U2_14)));
     return -0.5 * d15_1 * (b1 / d15 + b2 / d25 + b3 / d35 + b4 / d45) * b5 * I3 +
            b52 * d24 * d34 / (2. * d15 * d25 * d35 * d45) * I2 +
-           power2(b1 * d15_1) * (1. - d12 * d13 * b52 / (2. * b1 * b1 * d25 * d35)) * I1 -
+           (b1 * b1 - d12 * d13 * b52 / (2. * d25 * d35)) * power2(d15_1) * I1 -
            b52 / (d15 * d25 * d35) * (X1 * X2 * X3 / (X4 * X52) - Y1 * Y2 * Y3 / (Y4 * Y52));
 }
 
@@ -70,7 +82,8 @@ T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T
  *
  * Integrate `(a5 + b5 u)^(p5/2) / sqrt(U(u))` from `y` to `x` for `p5` equal to 0, -2 or -4.
  * Here `U(u) = (a1 + b1 u)(f + g u + h u^2)(a4 + b4 u)`.
- * Use `(a4, b4) = (1, 0)` for a cubic radicand.
+ * For a cubic radicand use a constant factor (1, 0). Keep factor 4 nonzero at both endpoints for p5 = -4.
+ * For positive intercepts and a fifth factor proportional to u, prefer b1/a1 <= b4/a4.
  * For `p5 == 0`, the fifth factor is ignored. Pass `(a5, b5) = (1, 0)` by convention.
  * For negative powers, `a5` and `b5` cannot both be zero. Invalid parameter combinations return NaN.
  * `regularize` requires `p5 < 0`, `a5 == 0` and `b5 != 0`. Taylor subtraction is not yet implemented.
@@ -100,28 +113,46 @@ T ellipticIntegral2Complex(int p5, T y, T x, T a5, T b5, T f, T g, T h, T a1, T 
     if (b5 == 0.) {
         return p5 == -2 ? I1 / a5 : I1 / a5 / a5;
     }
+    // Carlson's RC term assumes a positive fifth factor on the interval.
+    const bool negative_fifth_factor = a5 == 0. && b5 < 0. && y > 0. && x > y;
+    if (negative_fifth_factor) {
+        b5 = -b5;
+    }
     const T X52 = a5 + b5 * x, Y52 = a5 + b5 * y, b52 = b5 * b5;
     const T c2_15 = 2. * f * b1 * b5 - g * (a1 * b5 + a5 * b1) + 2. * h * a1 * a5;
     const T c2_55 = 2 * (f * b52 - g * a5 * b5 + h * a5 * a5), c55 = sqrt(c2_55);
     const T d14 = a1 * b4 - a4 * b1, d15 = a1 * b5 - a5 * b1, d15_1 = 1. / d15, d45 = a4 * b5 - a5 * b4;
     const T W2p = M2 + d14 * (c2_15 + c11 * c55) * d15_1;
     const T U = (X1 * X4 * eta + Y1 * Y4 * xi) / (x - y), U2 = U * U;
-    const T W2 = U2 - 0.5 * c2_11 * d45 * d15_1;
-    const T Q2 = X52 * Y52 * W2 / power2(X1 * Y1);
-    const T P2 = Q2 + 0.5 * c2_55 * d45 * d15_1;
-    const T RC_P2_Q2 = X1 * Y1 == 0. ? 0. : boost::math::ellint_rc(P2, Q2);
+    T W2;
+    if (a5 == 0. && d14 >= 0. && a1 > 0. && a4 > 0. && f > 0. && y > 0. && x > y) {
+        // Expand the numerator of W2 using
+        // c2_11 (x-y)^2 / 2 = X1^4 eta^2 + Y1^4 xi^2 - X1^2 Y1^2 (2f + g(x+y) + 2hxy).
+        // At X1 = 0 only the term proportional to y survives.
+        const T X1Y1 = X1 * Y1;
+        W2 = (d14 / a1 * (x * power2(X1 * eta) + y * power2(Y1 * xi)) +
+              X1Y1 * (2. * X4 * Y4 * xi * eta + a4 / a1 * X1Y1 * (2. * f + g * (x + y) + 2. * h * x * y))) /
+             power2(x - y);
+    } else {
+        W2 = U2 - 0.5 * c2_11 * d45 * d15_1;
+    }
+    T RC_P2_Q2 = 0.;
+    if (X1 != 0. && Y1 != 0.) {
+        const T Q2 = X52 * Y52 * W2 / power2(X1 * Y1);
+        RC_P2_Q2 = boost::math::ellint_rc(Q2 + 0.5 * c2_55 * d45 * d15_1, Q2);
+    }
     const T I3 =
         2. *
         (c11 / (3. * c55) *
              (4. * (W2p - M2) * boost::math::ellint_rj(M2, L2m, L2p, W2p) - 1.5 * I1 + 3. * boost::math::ellint_rc(U2, W2)) +
          RC_P2_Q2);
     if (p5 == -2) {
-        return (b5 * I3 - b1 * I1) * d15_1;
+        return (b5 * I3 - b1 * I1) * (negative_fifth_factor ? -d15_1 : d15_1);
     }
     const T I2 = 2. * (c11 / (3. * c44) * (4. * (c2_14 + c11_c44) * boost::math::ellint_rd(M2, L2m, L2p) - 1.5 * I1 + 3. / U) +
                        X1 * Y1 / (X4 * Y4 * U));
     return -0.5 * d15_1 * ((b1 * b5) / d15 + 2. * b5 * (g * b5 - 2. * h * a5) / c2_55 + (b4 * b5) / d45) * I3 +
-           b52 * 0.5 * c2_44 / (d15 * d45 * c2_55) * I2 + power2(b1 * d15_1) * (1. - 0.5 * c2_11 * b52 / (b12 * c2_55)) * I1 -
+           b52 * 0.5 * c2_44 / (d15 * d45 * c2_55) * I2 + (b12 - 0.5 * c2_11 * b52 / c2_55) * power2(d15_1) * I1 -
            b52 / (0.5 * d15 * c2_55) * (X1 * xi / (X4 * X52) - Y1 * eta / (Y4 * Y52));
 }
 
