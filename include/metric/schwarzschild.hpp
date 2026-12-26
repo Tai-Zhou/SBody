@@ -124,7 +124,7 @@ class Schwarzschild : public Metric<T> {
             polySolveQuadratic(T{2.}, -g11_1, -g11_1 * u1, x02); // remove (x-u1) as cubic_roots[1] = u1
             turning_phi =
                 boost::math::constants::half_root_two<T>() *
-                ellipticIntegral(0, u0, u1, T{0.}, T{0.}, u1, T{-1.}, -x02[0], T{1.}, x02[1], T{-1.}, T{1.}, T{0.}, false);
+                ellipticIntegral(0, u0, u1, T{1.}, T{0.}, u1, T{-1.}, -x02[0], T{1.}, x02[1], T{-1.}, T{1.}, T{0.}, false);
         } else { // there is no turning point on the trajectory
             upper_bound = T{M_SQRT27};
             turning_phi = boost::math::constants::pi<T>(); // make delta_phi <= turning_phi
@@ -164,24 +164,24 @@ class Schwarzschild : public Metric<T> {
                             u_cubic_roots[2] = T{1.} / r_cubic_roots[1];
                             if (u_cubic_roots[1] < u1) { // cubic_roots[1] < u1 < cubic_roots[1] + EPSILON
                                 phi = boost::math::constants::half_root_two<T>() *
-                                      ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u1, T{-1.}, -u_cubic_roots[0], T{1.},
+                                      ellipticIntegral(0, u0, u1, T{1.}, T{0.}, u1, T{-1.}, -u_cubic_roots[0], T{1.},
                                                        u_cubic_roots[2], T{-1.}, T{1.}, T{0.}, false);
                             } else if (turned) { // u1 -> turning point -> u1 -> u0
                                 phi = boost::math::constants::root_two<T>() *
-                                          ellipticIntegral(0., u1, u_cubic_roots[1], T{0.}, T{1.}, u_cubic_roots[1], T{-1.},
+                                          ellipticIntegral(0, u1, u_cubic_roots[1], T{1.}, T{0.}, u_cubic_roots[1], T{-1.},
                                                            -u_cubic_roots[0], T{1.}, u_cubic_roots[2], T{-1.}, T{1.}, T{0.},
                                                            false) +
                                       boost::math::constants::half_root_two<T>() *
-                                          ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
+                                          ellipticIntegral(0, u0, u1, T{1.}, T{0.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
                                                            T{1.}, u_cubic_roots[2], T{-1.}, T{1.}, T{0.}, false);
                             } else { // u1 -> u0
                                 phi = boost::math::constants::half_root_two<T>() *
-                                      ellipticIntegral(0, u0, u1, T{0.}, T{1.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
+                                      ellipticIntegral(0, u0, u1, T{1.}, T{0.}, u_cubic_roots[1], T{-1.}, -u_cubic_roots[0],
                                                        T{1.}, u_cubic_roots[2], T{-1.}, T{1.}, T{0.}, false);
                             }
                         } else { // impact_parameter < sqrt(27)
                             phi = boost::math::constants::half_root_two<T>() *
-                                  ellipticIntegral2Complex(0, u0, u1, T{0.}, T{1.}, -0.5 * r_cubic_roots[0] / l2,
+                                  ellipticIntegral2Complex(0, u0, u1, T{1.}, T{0.}, -0.5 * r_cubic_roots[0] / l2,
                                                            u_cubic_roots[0] - T{0.5}, T{1.}, -u_cubic_roots[0], T{1.}, T{1.},
                                                            T{0.}, false);
                         }

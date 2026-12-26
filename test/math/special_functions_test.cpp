@@ -5,6 +5,7 @@
 
 #define BOOST_TEST_MODULE special_functions_test
 
+#include <array>
 #include <cmath>
 
 #include <boost/math/constants/constants.hpp>
@@ -58,11 +59,51 @@ BOOST_AUTO_TEST_CASE(TestEllint_2) {
     BOOST_CHECK_CLOSE_FRACTION(boost::math::ellint_2(0.0l), boost::math::constants::pi<long double>() / 2., 1e-15);
 }
 
+BOOST_AUTO_TEST_CASE(TestEllipticIntegralFifthFactor) {
+    // A constant fourth factor also makes d45 vanish when the fifth factor is constant.
+    const auto evaluate = [](int p5, double a5, double b5, bool regularize, double x) {
+        return std::array{ellipticIntegral(p5, 0.1, x, a5, b5, 1., 1., 2., 1., 3., 1., 1., 0., regularize),
+                          ellipticIntegral2Complex(p5, 0.1, x, a5, b5, 6., 5., 1., 1., 1., 1., 0., regularize),
+                          ellipticIntegral4Complex(p5, 0.1, x, a5, b5, 2., 3., 1., 12., 7., 1., regularize)};
+    };
+
+    // Validate parameters before returning zero for an empty interval.
+    for (double x : {0.1, 0.2}) {
+        for (double value : evaluate(0, 0., 1., true, x)) {
+            BOOST_CHECK(std::isnan(value));
+        }
+        for (int p5 : {-2, -4}) {
+            for (bool regularize : {false, true}) {
+                for (double value : evaluate(p5, 0., 0., regularize, x)) {
+                    BOOST_CHECK(std::isnan(value));
+                }
+            }
+            for (double value : evaluate(p5, 1., -2., true, x)) {
+                BOOST_CHECK(std::isnan(value));
+            }
+            for (double value : evaluate(p5, 0., 2., true, x)) {
+                BOOST_CHECK(std::isfinite(value));
+            }
+        }
+    }
+
+    const auto base = evaluate(0, 1., 0., false, 0.2);
+    // The unit factor is a call-site convention only. A zero exponent ignores both coefficients.
+    const auto ignored = evaluate(0, 0., 0., false, 0.2);
+    const auto simple = evaluate(-2, -2., 0., false, 0.2);
+    const auto squared = evaluate(-4, -2., 0., false, 0.2);
+    for (std::size_t i = 0; i < base.size(); ++i) {
+        BOOST_CHECK_EQUAL(ignored[i], base[i]);
+        BOOST_CHECK_EQUAL(simple[i], -base[i] / 2.);
+        BOOST_CHECK_EQUAL(squared[i], base[i] / 4.);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(TestEllipticIntegral) {
     // Integral of (0.5+u)^(p5/2) / sqrt((1+u)(2+u)(3+u)(4+u)) from 0.1 to 0.2;
     // the reference values come from mpmath.quad.
     BOOST_CHECK_CLOSE_FRACTION(
-        ellipticIntegral(0, 0.1l, 0.2l, 0.5l, 1.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l, false),
+        ellipticIntegral(0, 0.1l, 0.2l, 1.0l, 0.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l, false),
         0.017600181810740477l, 1e-12);
     BOOST_CHECK_CLOSE_FRACTION(
         ellipticIntegral(-2, 0.1l, 0.2l, 0.5l, 1.0l, 1.0l, 1.0l, 2.0l, 1.0l, 3.0l, 1.0l, 4.0l, 1.0l, false),
@@ -75,7 +116,7 @@ BOOST_AUTO_TEST_CASE(TestEllipticIntegral) {
 BOOST_AUTO_TEST_CASE(TestEllipticIntegral2Complex) {
     // xi^2 = (2+u)(3+u), X1^2 = 1+u, X4^2 = 4+u: the same integral as TestEllipticIntegral.
     BOOST_CHECK_CLOSE_FRACTION(
-        ellipticIntegral2Complex(0, 0.1l, 0.2l, 0.5l, 1.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l, false),
+        ellipticIntegral2Complex(0, 0.1l, 0.2l, 1.0l, 0.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l, false),
         0.017600181810740477l, 1e-12);
     BOOST_CHECK_CLOSE_FRACTION(
         ellipticIntegral2Complex(-2, 0.1l, 0.2l, 0.5l, 1.0l, 6.0l, 5.0l, 1.0l, 1.0l, 1.0l, 4.0l, 1.0l, false),
@@ -93,7 +134,7 @@ BOOST_AUTO_TEST_CASE(TestEllipticIntegral4Complex) {
         BOOST_CHECK_SMALL(integral - (std::atan(0.125 * A) - std::atan(0.01 * A)) / A, 1e-14);
     }
     // xi1^2 = (1+u)(2+u), xi2^2 = (3+u)(4+u): the same integral as TestEllipticIntegral.
-    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(0, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l, false),
+    BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(0, 0.1l, 0.2l, 1.0l, 0.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l, false),
                                0.017600181810740477l, 1e-12);
     BOOST_CHECK_CLOSE_FRACTION(ellipticIntegral4Complex(-2, 0.1l, 0.2l, 0.5l, 1.0l, 2.0l, 3.0l, 1.0l, 12.0l, 7.0l, 1.0l, false),
                                0.027163810536225407l, 1e-12);

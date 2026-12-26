@@ -139,15 +139,27 @@ PYBIND11_MODULE(sbopy, m) {
     m.def("elliptic_integral", &ellipticIntegral<double>, py::arg("p5"), py::arg("y"), py::arg("x"), py::arg("a5"),
           py::arg("b5"), py::arg("a1"), py::arg("b1"), py::arg("a2"), py::arg("b2"), py::arg("a3"), py::arg("b3"),
           py::arg("a4"), py::arg("b4"), py::arg("regularize"),
-          R"pbdoc(Evaluate the elliptic integral with four linear factors. The regularize flag is currently unused.)pbdoc");
+          R"pbdoc(Evaluate the elliptic integral with four linear factors.
+
+For p5 = 0, pass (a5, b5) = (1, 0) by convention. For negative powers, a5 and b5 cannot both be zero.
+Regularization requires p5 in (-2, -4), a5 = 0 and b5 != 0. Invalid combinations return NaN.
+The flag is validated, but Taylor subtraction is not yet implemented.)pbdoc");
 
     m.def("elliptic_integral_2_complex", &ellipticIntegral2Complex<double>, py::arg("p5"), py::arg("y"), py::arg("x"),
           py::arg("a5"), py::arg("b5"), py::arg("f"), py::arg("g"), py::arg("h"), py::arg("a1"), py::arg("b1"), py::arg("a4"),
           py::arg("b4"), py::arg("regularize"),
-          R"pbdoc(Evaluate the elliptic integral with two complex roots. The regularize flag is currently unused.)pbdoc");
+          R"pbdoc(Evaluate the elliptic integral with two complex roots.
+
+For p5 = 0, pass (a5, b5) = (1, 0) by convention. For negative powers, a5 and b5 cannot both be zero.
+Regularization requires p5 in (-2, -4), a5 = 0 and b5 != 0. Invalid combinations return NaN.
+The flag is validated, but Taylor subtraction is not yet implemented.)pbdoc");
 
     m.def("elliptic_integral_4_complex", &ellipticIntegral4Complex<double>, py::arg("p5"), py::arg("y"), py::arg("x"),
           py::arg("a5"), py::arg("b5"), py::arg("f1"), py::arg("g1"), py::arg("h1"), py::arg("f2"), py::arg("g2"),
           py::arg("h2"), py::arg("regularize"),
-          R"pbdoc(Evaluate the elliptic integral with four complex roots. The regularize flag is currently unused.)pbdoc");
+          R"pbdoc(Evaluate the elliptic integral with four complex roots.
+
+For p5 = 0, pass (a5, b5) = (1, 0) by convention. For negative powers, a5 and b5 cannot both be zero.
+Regularization requires p5 in (-2, -4), a5 = 0 and b5 != 0. Invalid combinations return NaN.
+The flag is validated, but Taylor subtraction is not yet implemented.)pbdoc");
 }

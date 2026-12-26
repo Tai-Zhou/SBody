@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <limits>
+
 #include <boost/math/special_functions/ellint_rc.hpp>
 #include <boost/math/special_functions/ellint_rf.hpp>
 #include <boost/math/special_functions/ellint_rj.hpp>
@@ -18,22 +20,23 @@ namespace sbody {
  * Integrate `(a5 + b5 u)^(p5/2) / sqrt(U(u))` from `y` to `x` for `p5` equal to 0, -2 or -4.
  * Here `U(u) = (a1 + b1 u)(a2 + b2 u)(a3 + b3 u)(a4 + b4 u)`.
  * Use `(a4, b4) = (1, 0)` for a cubic radicand.
- * The `regularize` flag is reserved for Taylor subtraction and currently has no effect.
+ * For `p5 == 0`, the fifth factor is ignored. Pass `(a5, b5) = (1, 0)` by convention.
+ * For negative powers, `a5` and `b5` cannot both be zero. Invalid parameter combinations return NaN.
+ * `regularize` requires `p5 < 0`, `a5 == 0` and `b5 != 0`. Taylor subtraction is not yet implemented.
  */
 template <typename T>
-T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T b3, T a4, T b4,
-                   [[maybe_unused]] bool regularize) {
+T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T b3, T a4, T b4, bool regularize) {
     using std::sqrt;
+    if ((p5 != 0 && p5 != -2 && p5 != -4) || (p5 < 0 && a5 == 0. && b5 == 0.) || (regularize && (p5 == 0 || a5 != 0.))) {
+        return std::numeric_limits<T>::quiet_NaN();
+    }
     if (x == y) {
         return 0.;
     }
-    if (p5 != 0 && p5 != -2 && p5 != -4) {
-        return std::numeric_limits<T>::quiet_NaN();
-    }
     const T d12 = a1 * b2 - a2 * b1, d13 = a1 * b3 - a3 * b1, d14 = a1 * b4 - a4 * b1;
     const T d23 = a2 * b3 - a3 * b2, d24 = a2 * b4 - a4 * b2, d34 = a3 * b4 - a4 * b3;
-    const T X1 = sqrt(a1 + b1 * x), X2 = sqrt(a2 + b2 * x), X3 = sqrt(a3 + b3 * x), X4 = sqrt(a4 + b4 * x), X52 = a5 + b5 * x;
-    const T Y1 = sqrt(a1 + b1 * y), Y2 = sqrt(a2 + b2 * y), Y3 = sqrt(a3 + b3 * y), Y4 = sqrt(a4 + b4 * y), Y52 = a5 + b5 * y;
+    const T X1 = sqrt(a1 + b1 * x), X2 = sqrt(a2 + b2 * x), X3 = sqrt(a3 + b3 * x), X4 = sqrt(a4 + b4 * x);
+    const T Y1 = sqrt(a1 + b1 * y), Y2 = sqrt(a2 + b2 * y), Y3 = sqrt(a3 + b3 * y), Y4 = sqrt(a4 + b4 * y);
     const T U2_12 = power2((X1 * X2 * Y3 * Y4 + Y1 * Y2 * X3 * X4) / (x - y));
     const T U2_13 = U2_12 - d14 * d23;
     const T U2_14 = U2_12 - d13 * d24;
@@ -41,7 +44,10 @@ T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T
     if (p5 == 0) {
         return I1;
     }
-    const T b52 = b5 * b5;
+    if (b5 == 0.) {
+        return p5 == -2 ? I1 / a5 : I1 / a5 / a5;
+    }
+    const T X52 = a5 + b5 * x, Y52 = a5 + b5 * y, b52 = b5 * b5;
     const T d15 = a1 * b5 - a5 * b1, d15_1 = 1. / d15, d25 = a2 * b5 - a5 * b2, d35 = a3 * b5 - a5 * b3,
             d45 = a4 * b5 - a5 * b4;
     const T W2 = U2_12 - d13 * d14 * d25 * d15_1;
@@ -65,33 +71,37 @@ T ellipticIntegral(int p5, T y, T x, T a5, T b5, T a1, T b1, T a2, T b2, T a3, T
  * Integrate `(a5 + b5 u)^(p5/2) / sqrt(U(u))` from `y` to `x` for `p5` equal to 0, -2 or -4.
  * Here `U(u) = (a1 + b1 u)(f + g u + h u^2)(a4 + b4 u)`.
  * Use `(a4, b4) = (1, 0)` for a cubic radicand.
- * The `regularize` flag is reserved for Taylor subtraction and currently has no effect.
+ * For `p5 == 0`, the fifth factor is ignored. Pass `(a5, b5) = (1, 0)` by convention.
+ * For negative powers, `a5` and `b5` cannot both be zero. Invalid parameter combinations return NaN.
+ * `regularize` requires `p5 < 0`, `a5 == 0` and `b5 != 0`. Taylor subtraction is not yet implemented.
  */
 template <typename T>
-T ellipticIntegral2Complex(int p5, T y, T x, T a5, T b5, T f, T g, T h, T a1, T b1, T a4, T b4,
-                           [[maybe_unused]] bool regularize) {
+T ellipticIntegral2Complex(int p5, T y, T x, T a5, T b5, T f, T g, T h, T a1, T b1, T a4, T b4, bool regularize) {
     using std::sqrt;
+    if ((p5 != 0 && p5 != -2 && p5 != -4) || (p5 < 0 && a5 == 0. && b5 == 0.) || (regularize && (p5 == 0 || a5 != 0.))) {
+        return std::numeric_limits<T>::quiet_NaN();
+    }
     if (x == y) {
         return 0.;
     }
-    if (p5 != 0 && p5 != -2 && p5 != -4) {
-        return std::numeric_limits<T>::quiet_NaN();
-    }
-    const T b12 = b1 * b1, b52 = b5 * b5;
+    const T b12 = b1 * b1;
     const T X1 = sqrt(a1 + b1 * x), X4 = sqrt(a4 + b4 * x);
     const T Y1 = sqrt(a1 + b1 * y), Y4 = sqrt(a4 + b4 * y);
     const T xi = sqrt(f + (g + h * x) * x), eta = sqrt(f + (g + h * y) * y);
     const T M2 = power2(X1 * Y4 + X4 * Y1) * (power2((xi + eta) / (x - y)) - h);
     const T c2_11 = 2 * (f * b12 - g * a1 * b1 + h * a1 * a1), c2_44 = 2 * (f * b4 * b4 - g * a4 * b4 + h * a4 * a4);
-    const T c2_14 = 2. * f * b1 * b4 - g * (a1 * b4 + a4 * b1) + 2. * h * a1 * a4,
-            c2_15 = 2. * f * b1 * b5 - g * (a1 * b5 + a5 * b1) + 2. * h * a1 * a5;
+    const T c2_14 = 2. * f * b1 * b4 - g * (a1 * b4 + a4 * b1) + 2. * h * a1 * a4;
     const T c11 = sqrt(c2_11), c44 = sqrt(c2_44), c11_c44 = c11 * c44;
     const T L2m = std::max(T{0.}, M2 + c2_14 - c11_c44), L2p = std::max(T{0.}, M2 + c2_14 + c11_c44);
     const T I1 = 4. * boost::math::ellint_rf(M2, L2m, L2p);
     if (p5 == 0) {
         return I1;
     }
-    const T X52 = a5 + b5 * x, Y52 = a5 + b5 * y;
+    if (b5 == 0.) {
+        return p5 == -2 ? I1 / a5 : I1 / a5 / a5;
+    }
+    const T X52 = a5 + b5 * x, Y52 = a5 + b5 * y, b52 = b5 * b5;
+    const T c2_15 = 2. * f * b1 * b5 - g * (a1 * b5 + a5 * b1) + 2. * h * a1 * a5;
     const T c2_55 = 2 * (f * b52 - g * a5 * b5 + h * a5 * a5), c55 = sqrt(c2_55);
     const T d14 = a1 * b4 - a4 * b1, d15 = a1 * b5 - a5 * b1, d15_1 = 1. / d15, d45 = a4 * b5 - a5 * b4;
     const T W2p = M2 + d14 * (c2_15 + c11 * c55) * d15_1;
@@ -120,16 +130,18 @@ T ellipticIntegral2Complex(int p5, T y, T x, T a5, T b5, T f, T g, T h, T a1, T 
  *
  * Integrate `(a5 + b5 u)^(p5/2) / sqrt(U(u))` from `y` to `x` for `p5` equal to 0, -2 or -4.
  * Here `U(u) = (f1 + g1 u + h1 u^2)(f2 + g2 u + h2 u^2)`.
- * The `regularize` flag is reserved for Taylor subtraction and currently has no effect.
+ * For `p5 == 0`, the fifth factor is ignored. Pass `(a5, b5) = (1, 0)` by convention.
+ * For negative powers, `a5` and `b5` cannot both be zero. Invalid parameter combinations return NaN.
+ * `regularize` requires `p5 < 0`, `a5 == 0` and `b5 != 0`. Taylor subtraction is not yet implemented.
  */
 template <typename T>
-T ellipticIntegral4Complex(int p5, T y, T x, T a5, T b5, T f1, T g1, T h1, T f2, T g2, T h2, [[maybe_unused]] bool regularize) {
+T ellipticIntegral4Complex(int p5, T y, T x, T a5, T b5, T f1, T g1, T h1, T f2, T g2, T h2, bool regularize) {
     using std::sqrt;
+    if ((p5 != 0 && p5 != -2 && p5 != -4) || (p5 < 0 && a5 == 0. && b5 == 0.) || (regularize && (p5 == 0 || a5 != 0.))) {
+        return std::numeric_limits<T>::quiet_NaN();
+    }
     if (x == y) {
         return 0.;
-    }
-    if (p5 != 0 && p5 != -2 && p5 != -4) {
-        return std::numeric_limits<T>::quiet_NaN();
     }
     const T x_y_1 = 1. / (x - y);
     const T xi12 = f1 + (g1 + h1 * x) * x, eta12 = f1 + (g1 + h1 * y) * y;
@@ -152,6 +164,9 @@ T ellipticIntegral4Complex(int p5, T y, T x, T a5, T b5, T f1, T g1, T h1, T f2,
     const T RF = boost::math::ellint_rf(M2, L2m, L2p);
     if (p5 == 0) {
         return 4. * RF;
+    }
+    if (b5 == 0.) {
+        return p5 == -2 ? 4. * RF / a5 : 4. * RF / a5 / a5;
     }
     const T G = 2. * Delta * Delta_p * boost::math::ellint_rd(M2, L2m, L2p) / 3. + Delta / (2. * U) +
                 (delta12_2 * theta1 - delta11_2 * theta2) / (4. * xi1 * eta1 * U);
