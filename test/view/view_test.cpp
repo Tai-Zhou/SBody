@@ -1375,6 +1375,33 @@ BOOST_AUTO_TEST_CASE(TestKerrFastTraceEarliestImage) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(TestKerrFastTrace2DObserverTime) {
+    const Kerr<double> metric(0.9);
+    const InfraContext context(LogLevel::OFF);
+    constexpr double THETA = 1.;
+    // Off the equator and away from the axis, fastTrace2D uses its own radial integrals.
+    for (double ro : {20., 1e16}) {
+        for (double phi : {0.5, 2.5}) {
+            BOOST_TEST_CONTEXT("ro=" << ro << ", phi=" << phi) {
+                const State target = makeTarget({"off equator", 8., 1.2, phi, false, false, false});
+                State hit, observer, hit_2d;
+                double alpha, beta, emission, alpha_2d, beta_2d, emission_2d;
+                BOOST_REQUIRE_EQUAL(metric.fastTrace(ro, THETA, std::sin(THETA), std::cos(THETA), target[1], target[2], phi,
+                                                     target, alpha, beta, hit, observer, emission, 1e-12, 1e-12, context),
+                                    StatusCode::SUCCESS);
+                BOOST_REQUIRE_EQUAL(metric.fastTrace2D(ro, THETA, std::sin(THETA), std::cos(THETA), target[1], target[2], phi,
+                                                       target, alpha_2d, beta_2d, hit_2d, emission_2d, 1e-12, 1e-12, context),
+                                    StatusCode::SUCCESS);
+                BOOST_CHECK_EQUAL(hit_2d[5] < 0., phi == 2.5);
+                BOOST_CHECK_SMALL(alpha_2d - alpha, 1e-10);
+                BOOST_CHECK_SMALL(beta_2d - beta, 1e-10);
+                BOOST_CHECK_SMALL(emission_2d - emission, 1e-10);
+                BOOST_CHECK_SMALL(hit_2d[0] - hit[0], 1e-10);
+            }
+        }
+    }
+}
+
 BOOST_AUTO_TEST_CASE(TestKerrEquatorialBranches) {
     constexpr double ro = 1000., pi = std::numbers::pi, half_pi = pi / 2.;
     InfraContext context(LogLevel::OFF);

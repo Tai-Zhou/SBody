@@ -188,8 +188,8 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoRoundTrip) {
             const KerrProbe kerr(a);
             double times[2]{}, plus[2]{}, minus[2]{}, second[2]{}, fourth[2]{};
             BOOST_REQUIRE_EQUAL(kerr.uIntegral(a, a * a, kerr.uPlus1(), kerr.uMinus1(), kerr.uPlus(), kerr.uMinus(), l, l * l,
-                                               q2, 1. / U_OBS, U_OBS, U_OBJ, times[0], times[1], plus[0], plus[1], minus[0],
-                                               minus[1], second[0], second[1], fourth[0], fourth[1]),
+                                               q2, U_OBS, U_OBJ, times[0], times[1], plus[0], plus[1], minus[0], minus[1],
+                                               second[0], second[1], fourth[0], fourth[1]),
                                 StatusCode::SUCCESS);
             BOOST_CHECK_EQUAL(times[1] > 0., turns);
             for (int j = 0; j <= int(turns); ++j) {
@@ -203,8 +203,8 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoRoundTrip) {
                 BOOST_CHECK_SMALL(du * du - potential, 1e-12);
                 BOOST_CHECK_SMALL(p - plus[j], 1e-11);
                 BOOST_CHECK_SMALL(m - minus[j], 1e-11);
-                BOOST_CHECK_SMALL(i2 - second[j], 1e-10);
-                BOOST_CHECK_SMALL(i4 - fourth[j], 1e-8);
+                BOOST_CHECK_SMALL(i2 + std::log(U_OBS) - second[j], 1e-10);
+                BOOST_CHECK_SMALL(i4 - 1. / U_OBS - fourth[j], 1e-8);
             }
         }
     }
@@ -215,7 +215,7 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoTurningPoint) {
     constexpr double U_OBS = 1e-5;
     double t0, t1, p0, p1, m0, m1, s0, s1, f0, f1;
     BOOST_REQUIRE_EQUAL(kerr.uIntegral(0.9, 0.81, kerr.uPlus1(), kerr.uMinus1(), kerr.uPlus(), kerr.uMinus(), -8., 64., 9.,
-                                       1. / U_OBS, U_OBS, 0.08, t0, t1, p0, p1, m0, m1, s0, s1, f0, f1),
+                                       U_OBS, 0.08, t0, t1, p0, p1, m0, m1, s0, s1, f0, f1),
                         StatusCode::SUCCESS);
     const double turn = 0.5 * (t0 + t1);
     double u, du, p, m, i2, i4, I_double;
@@ -229,8 +229,8 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialMinoTurningPoint) {
     BOOST_CHECK_SMALL(du, 1e-12);
     BOOST_CHECK_SMALL(p - 0.5 * (p0 + p1), 1e-12);
     BOOST_CHECK_SMALL(m - 0.5 * (m0 + m1), 1e-12);
-    BOOST_CHECK_SMALL(i2 - 0.5 * (s0 + s1), 1e-11);
-    BOOST_CHECK_SMALL(i4 - 0.5 * (f0 + f1), 1e-8);
+    BOOST_CHECK_SMALL(i2 + std::log(U_OBS) - 0.5 * (s0 + s1), 1e-11);
+    BOOST_CHECK_SMALL(i4 - 1. / U_OBS - 0.5 * (f0 + f1), 1e-8);
     const double u_turn = u, p_turn = p;
     for (double h : {-1e-10, 1e-10}) {
         BOOST_REQUIRE_EQUAL(kerr.radialIntegrals(-8., 9., U_OBS, turn + h, u, du, p, m, i2, i4, I_double), StatusCode::SUCCESS);
