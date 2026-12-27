@@ -1702,8 +1702,12 @@ class Kerr : public Metric<T> {
         const T complement = amplitude2 > 0.5 ? power2(l) / (a2_ - a2_M_minus) : 1. - amplitude2;
         const T amplitude = sign(mu_obs) * sqrt(amplitude2);
         const bool crossing = q2 > 0.;
-        A_mu = sqrt(crossing ? a2_delta_M : a2_M_plus);
-        const T k2 = crossing ? a2_M_plus / a2_delta_M : a2_delta_M / a2_M_plus;
+        const T A_mu2 = crossing ? a2_delta_M : a2_M_plus;
+        const T numerator = crossing ? a2_M_plus : a2_delta_M;
+        A_mu = sqrt(A_mu2);
+        // Delta_M = M_+ - M_- gives 1 - k^2 = |a^2 M_-| / A_mu^2 on either branch.
+        // Compute the smaller of k^2 and its complement directly to preserve k = 1 at q2 = 0.
+        const T k2 = numerator > 0.5 * A_mu2 ? 1. - abs(a2_M_minus) / A_mu2 : numerator / A_mu2;
         if (!(A_mu > 0.) || !isfinite(amplitude) || !(k2 >= 0. && k2 <= 1.)) {
             return StatusCode::DOMAIN_ERROR;
         }

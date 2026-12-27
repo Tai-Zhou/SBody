@@ -307,26 +307,39 @@ BOOST_AUTO_TEST_CASE(TestKerrPositionOnlyIntegrals) {
 
 BOOST_AUTO_TEST_CASE(TestKerrDeferredPolarTime) {
     // At q2 = l = 0 the polar solution is sech(z), with z = z0 + a * gamma.
-    constexpr double SPIN = 0.5, MU_OBS = 0.5, U_OBS = 0.05, GAMMA = 0.2;
-    const KerrProbe metric(SPIN);
-    const double sin_theta = std::sqrt(1. - MU_OBS * MU_OBS);
-    double u, du, I_u_plus, I_u_minus, I_u_2, I_u_4, I_double;
-    BOOST_REQUIRE_EQUAL(metric.radialIntegrals(0., 0., U_OBS, GAMMA, u, du, I_u_plus, I_u_minus, I_u_2, I_u_4, I_double),
-                        StatusCode::SUCCESS);
-    for (double direction : {-1., 1.}) {
-        KerrFastTraceParameters<double> params(&metric, 20., 400., U_OBS, 0.125, MU_OBS, 0.2, std::acos(MU_OBS), sin_theta, 0.,
-                                               0., 1., 0.5, false);
-        KerrProbe::Vector point, residual;
-        point[0] = 0.;
-        point[1] = direction * SPIN * MU_OBS;
-        point[2] = GAMMA;
-        BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, residual, nullptr, params), StatusCode::SUCCESS);
-        BOOST_CHECK_EQUAL(params.k_mu_, 1.);
-        BOOST_REQUIRE_EQUAL(metric.completePhoton(point, params), StatusCode::SUCCESS);
-        BOOST_CHECK_EQUAL(params.Q_, 0.);
-        const double z0 = -direction * std::atanh(sin_theta), z = z0 + SPIN * GAMMA;
-        BOOST_CHECK_SMALL(params.mu_f_ - 1. / std::cosh(z), 1e-14);
-        BOOST_CHECK_SMALL(params.tau_ - 1. / U_OBS + I_u_4 + SPIN * (std::tanh(z) - std::tanh(z0)), 1e-13);
+    constexpr double U_OBS = 0.05, GAMMA = 0.2;
+    // These binary fractions give exactly q2 = 0 even when hypot rounds the polar root separation up or down.
+    for (const auto &[spin, mu_obs] :
+         {std::tuple{0.5, 0.5}, std::tuple{0.5, 0.5625}, std::tuple{0.5, 0.7333984375}, std::tuple{0.75, 0.646484375}}) {
+        const KerrProbe metric(spin);
+        double u, du, I_u_plus, I_u_minus, I_u_2, I_u_4, I_double;
+        BOOST_REQUIRE_EQUAL(metric.radialIntegrals(0., 0., U_OBS, GAMMA, u, du, I_u_plus, I_u_minus, I_u_2, I_u_4, I_double),
+                            StatusCode::SUCCESS);
+        const double sin_theta = std::sqrt(1. - mu_obs * mu_obs);
+        const double Y0 = spin * mu_obs;
+        // The adjacent screen values approach the same solution from opposite sides of q2 = 0.
+        for (double Y : {-Y0, Y0, std::nextafter(Y0, 0.), std::nextafter(Y0, 1.)}) {
+            BOOST_TEST_CONTEXT("spin=" << spin << ", mu_obs=" << mu_obs << ", Y - Y0=" << Y - Y0) {
+                KerrFastTraceParameters<double> params(&metric, 20., 400., U_OBS, 0.125, mu_obs, 0.2, std::acos(mu_obs),
+                                                       sin_theta, 0., 0., 1., 0.5, false);
+                KerrProbe::Vector point, residual;
+                point[0] = 0.;
+                point[1] = Y;
+                point[2] = GAMMA;
+                BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, residual, nullptr, params), StatusCode::SUCCESS);
+                BOOST_REQUIRE_EQUAL(metric.completePhoton(point, params), StatusCode::SUCCESS);
+                if (std::abs(Y) == Y0) {
+                    BOOST_CHECK_EQUAL(params.Q_, 0.);
+                    BOOST_CHECK_EQUAL(params.k_mu_, 1.);
+                } else {
+                    BOOST_CHECK_GT(params.Q_ * (Y - Y0), 0.);
+                    BOOST_CHECK_LE(params.k_mu_, 1.);
+                }
+                const double z0 = -std::copysign(std::atanh(sin_theta), Y), z = z0 + spin * GAMMA;
+                BOOST_CHECK_SMALL(params.mu_f_ - 1. / std::cosh(z), 1e-14);
+                BOOST_CHECK_SMALL(params.tau_ - 1. / U_OBS + I_u_4 + spin * (std::tanh(z) - std::tanh(z0)), 1e-13);
+            }
+        }
     }
 }
 
