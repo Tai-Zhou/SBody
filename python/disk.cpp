@@ -122,7 +122,7 @@ py::dict schwarzschildDiskLensMap(double observer_radius, double observer_theta,
 
     const double sin_theta = std::sin(observer_theta);
     const double observer_radius_squared = observer_radius * observer_radius;
-    const double minimum_time = -2'000.0 * observer_radius;
+    const double minimum_time = -2'000.0 * observer_radius + 2.0 * std::log(observer_radius);
     const double two_pi = boost::math::constants::two_pi<double>();
 
 #ifdef _OPENMP

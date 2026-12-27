@@ -105,6 +105,7 @@ class KerrProbe : public Kerr<double> {
     using Kerr<double>::completePhoton;
     using Kerr<double>::equatorialIntegral;
     using Kerr<double>::fastTraceNearOpposition;
+    using Kerr<double>::radialPathIntegral;
     using Kerr<double>::radialSegmentIntegral;
     using Kerr<double>::Vector;
     using Kerr<double>::uIntegral;
@@ -125,10 +126,10 @@ class KerrProbe : public Kerr<double> {
             I_u_4 = gamma / (u_obs * u);
         } else {
             I_u_2 = radialPathIntegral(-2, 0., 1., u_obs, u_integral_end, u_turn, du < 0., r_roots, root_num, m, quadratic1,
-                                       quadratic2) +
+                                       quadratic2, false) +
                     delta_gamma / u_integral_end;
             I_u_4 = radialPathIntegral(-4, 0., 1., u_obs, u_integral_end, u_turn, du < 0., r_roots, root_num, m, quadratic1,
-                                       quadratic2) +
+                                       quadratic2, false) +
                     delta_gamma / power2(u_integral_end);
         }
         return StatusCode::SUCCESS;
@@ -147,13 +148,13 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialSegmentAtDistantObserver) {
     const KerrProbe kerr(0.9);
     constexpr double U_OBS = 0x1p-36, U_TURN = 0.125;
     const std::array<double, 4> real{-11., 1., 2., 8.}, mixed{-2., 8., 0., 0.};
-    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., U_OBS, U_TURN, real, 4, 0., 0., 0., true),
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., U_OBS, U_TURN, real, 4, 0., 0., 0., true, false),
                                23.71298245671267, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., U_OBS, U_TURN, real, 4, 0., 0., 0., true),
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., U_OBS, U_TURN, real, 4, 0., 0., 0., true, false),
                                68719476738.00681, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., U_OBS, U_TURN, mixed, 2, -3., 12., 0., true),
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., U_OBS, U_TURN, mixed, 2, -3., 12., 0., true, false),
                                23.46081180722595, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., U_OBS, U_TURN, mixed, 2, -3., 12., 0., true),
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., U_OBS, U_TURN, mixed, 2, -3., 12., 0., true, false),
                                68719476734.50074, RELATIVE_TOLERANCE);
 }
 
@@ -161,12 +162,19 @@ BOOST_AUTO_TEST_CASE(TestKerrRadialSegmentBetweenTurns) {
     // Both endpoints are roots. Integrate with u = (1 + sin^2(z)) / 16 for the reference.
     const KerrProbe kerr(0.9);
     const std::array<double, 4> roots{-59., 8., 16., 35.};
-    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(0, 1., 0., 0.0625, 0.125, roots, 4, 0., 0., 0., false),
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(0, 1., 0., 0.0625, 0.125, roots, 4, 0., 0., 0., false, false),
                                0.07814053407156008, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., 0.0625, 0.125, roots, 4, 0., 0., 0., false),
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-2, 0., 1., 0.0625, 0.125, roots, 4, 0., 0., 0., false, false),
                                0.9469902653836287, RELATIVE_TOLERANCE);
-    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., 0.0625, 0.125, roots, 4, 0., 0., 0., false),
+    BOOST_CHECK_CLOSE_FRACTION(kerr.radialSegmentIntegral(-4, 0., 1., 0.0625, 0.125, roots, 4, 0., 0., 0., false, false),
                                12.102255739532657, RELATIVE_TOLERANCE);
+    // The inner interval has no connection to infinity. Only shift the reference at the observer.
+    BOOST_CHECK_SMALL(kerr.radialPathIntegral(-2, 0., 1., 0.0625, 0.125, 1. / 35., false, roots, 4, 0., 0., 0., true) -
+                          (0.9469902653836287 - std::log(16.)),
+                      1e-13);
+    BOOST_CHECK_SMALL(kerr.radialPathIntegral(-4, 0., 1., 0.0625, 0.125, 1. / 35., false, roots, 4, 0., 0., 0., true) -
+                          (12.102255739532657 - 16.),
+                      1e-13);
 }
 
 BOOST_AUTO_TEST_CASE(TestKerrRadialMinoRoundTrip) {
@@ -285,7 +293,7 @@ BOOST_AUTO_TEST_CASE(TestKerrPositionOnlyIntegrals) {
     BOOST_CHECK_EQUAL(params.I_u_minus_, params.I_u_plus_);
     BOOST_CHECK_SMALL(params.I_double_ - GAMMA / ((1. - U_OBS) * (1. - params.u_f_)), 1e-14);
     BOOST_REQUIRE_EQUAL(metric.completePhoton(point, params), StatusCode::SUCCESS);
-    BOOST_CHECK_SMALL(params.tau_ + GAMMA / (U_OBS * (U_OBS + GAMMA)), 1e-13);
+    BOOST_CHECK_SMALL(params.tau_ - 1. / (U_OBS + GAMMA), 1e-13);
     double I_u_4 = -1.;
     double emission = -1., du_dgamma = -1.;
     const double phi = metric.equatorialIntegral(1., false, params, I_u_4, emission, du_dgamma, false);
@@ -293,7 +301,7 @@ BOOST_AUTO_TEST_CASE(TestKerrPositionOnlyIntegrals) {
     BOOST_CHECK_EQUAL(emission, -1.);
     BOOST_CHECK_EQUAL(du_dgamma, -1.);
     BOOST_CHECK_SMALL(phi - metric.equatorialIntegral(1., false, params, I_u_4, emission, du_dgamma, true), 1e-14);
-    BOOST_CHECK_GT(I_u_4, 0.);
+    BOOST_CHECK_EQUAL(I_u_4, -1. / params.u_obj_);
     BOOST_CHECK_EQUAL(du_dgamma, 1.);
 }
 
@@ -318,7 +326,7 @@ BOOST_AUTO_TEST_CASE(TestKerrDeferredPolarTime) {
         BOOST_CHECK_EQUAL(params.Q_, 0.);
         const double z0 = -direction * std::atanh(sin_theta), z = z0 + SPIN * GAMMA;
         BOOST_CHECK_SMALL(params.mu_f_ - 1. / std::cosh(z), 1e-14);
-        BOOST_CHECK_SMALL(params.tau_ + I_u_4 + SPIN * (std::tanh(z) - std::tanh(z0)), 1e-13);
+        BOOST_CHECK_SMALL(params.tau_ - 1. / U_OBS + I_u_4 + SPIN * (std::tanh(z) - std::tanh(z0)), 1e-13);
     }
 }
 
@@ -355,6 +363,32 @@ BOOST_AUTO_TEST_CASE(TestKerrDifferencePreservesPhotonCache) {
         BOOST_CHECK_EQUAL(metric.photonPositionResidual(point, residual, nullptr, params), StatusCode::INVALID_ARGUMENT);
         point[2] = 0.04;
         BOOST_CHECK_EQUAL(metric.completePhoton(point, params), StatusCode::INVALID_ARGUMENT);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrDistantObserverTimeGap) {
+    // The two candidates of TestKerrFastTraceEarliestImage are separated by less than one ulp at the observer.
+    // Reference emission times and E = 1 affine parameters from 52-digit radial and polar quadrature.
+    constexpr double R = 41189405531.27301, THETA = 0.4777102144409359, THETA_OBJ = -0.47790491784208006;
+    constexpr double PHI = 2.9887294142789056;
+    const KerrProbe metric(0.948368810238351);
+    double iota, si, ci, separation;
+    rotationAngleOfPerpendicularCoordiante(std::sin(THETA), std::cos(THETA), sinTheta(THETA_OBJ), cosTheta(THETA_OBJ),
+                                           std::sin(PHI), std::cos(PHI), iota, si, ci, separation);
+    KerrFastTraceParameters<double> params(&metric, R, R * R, 1. / R, 1. / 7.688092423011861, std::cos(THETA),
+                                           cosTheta(THETA_OBJ), THETA, std::sin(THETA), iota, si, ci, separation, false);
+    constexpr double rays[][5] = {
+        {6.885917388802637, 3.1635153342294635, 0.41631619370159284, -9.971431164238432, -7.494371988269447},
+        {-6.016335196771003, 2.7037272821685394, 0.47896872712825084, -9.971433941622272, -7.545415610087447}};
+    for (const auto &[x, y, gamma, time, affine] : rays) {
+        KerrProbe::Vector point, residual;
+        point[0] = x;
+        point[1] = y;
+        point[2] = gamma;
+        BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(point, residual, nullptr, params), StatusCode::SUCCESS);
+        BOOST_REQUIRE_EQUAL(metric.completePhoton(point, params), StatusCode::SUCCESS);
+        BOOST_CHECK_SMALL(params.t_ - time, 1e-11);
+        BOOST_CHECK_SMALL(params.tau_ - affine, 1e-11);
     }
 }
 

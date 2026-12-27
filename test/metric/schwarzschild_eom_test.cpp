@@ -312,8 +312,11 @@ BOOST_AUTO_TEST_CASE(TestAffineGeodesics) {
     const auto ham = makeSystem(MotionMode::GEODESIC, DynamicalSystem::HAMILTONIAN, TimeSystem::TAU);
     const auto coordinate = makeSystem(MotionMode::GEODESIC);
     for (State initial : {makePhoton(), makeState(6., 1., 0.01, 0.002, 0.003), makeState(8., -0.4, -0.1, 0.02, 0.)}) {
+        const double initial_affine = initial[0];
         State velocity = initial, momentum = initial;
         BOOST_REQUIRE_EQUAL(metric.lagrangianToHamiltonian(momentum), StatusCode::SUCCESS);
+        // In the affine systems slot 0 holds coordinate time, starting at t = 0.
+        velocity[0] = momentum[0] = 0.;
         velocity[4] = 1. / initial[4];
         for (int i = 5; i < 8; ++i) {
             velocity[i] *= velocity[4];
@@ -324,7 +327,7 @@ BOOST_AUTO_TEST_CASE(TestAffineGeodesics) {
         BOOST_CHECK_SMALL(momentum[0] - velocity[0], 1e-12);
         // Compare at the same event using coordinate time, with slot 0 now holding lambda.
         odeint::integrate_adaptive(odeint::runge_kutta4<State>(), coordinate, initial, 0., velocity[0], step);
-        BOOST_CHECK_SMALL(initial[0] - duration, 1e-12);
+        BOOST_CHECK_SMALL(initial[0] - initial_affine - duration, 1e-12);
         BOOST_REQUIRE_EQUAL(metric.hamiltonianToLagrangian(momentum), StatusCode::SUCCESS);
         for (int i = 1; i < 8; ++i) {
             const double expected = i < 4 ? velocity[i] : (i == 4 ? 1. : velocity[i]) / velocity[4];

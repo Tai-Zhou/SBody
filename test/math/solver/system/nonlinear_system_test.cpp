@@ -7,6 +7,7 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <csignal>
 #include <memory>
 #include <random>
@@ -241,7 +242,7 @@ BOOST_AUTO_TEST_CASE(TestPhotonEndpointTimeColumn) {
     Vector x, f;
     x[0] = 4.;
     x[1] = 2.;
-    x[2] = 5.;
+    x[2] = 5. + 2. * std::log(20.);
     Matrix mixed, numerical;
     Solver solver(View<double>::photonAtTime, params, 0b100);
     BOOST_REQUIRE_EQUAL(solver.eval(x, f, mixed), StatusCode::SUCCESS);
