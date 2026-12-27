@@ -295,6 +295,7 @@ py::array_t<double> calculateStarOrbit(double mass, int metric, double fSP, doub
                     result_ptr[10 + column] = linearInterpolation(obs_time.at(idx), last_gr_obs_time, this_gr_obs_time,
                                                                   last_view_info[column], this_view_info[column]);
                 }
+                result_ptr[13] /= unit.s;
             } else {
                 interpolateSphericalPositionToCartesian(obs_time.at(idx), last_obs_time, this_obs_time, last_position,
                                                         this_position, cartesian_position);
@@ -427,7 +428,8 @@ void bindStarModule(py::module_ &m) {
 	)pbdoc");
 
     m.def("CalculateStarOrbit", &calculateStarOrbit, R"pbdoc(
-		Get trajectory, redshift, apparent position with orbital parameters
+		Get trajectory, redshift, apparent position with orbital parameters.
+		Column 13 (zero-based) gives the photon emission time in seconds when tracing is enabled.
 	)pbdoc");
 
     m.def("StarChi2", &starChi2, R"pbdoc(
