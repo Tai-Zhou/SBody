@@ -141,18 +141,27 @@ PYBIND11_MODULE(sbopy, m) {
           py::arg("a4"), py::arg("b4"), py::arg("regularize"),
           R"pbdoc(Evaluate the elliptic integral with four linear factors.
 
+Supply the factors in the desired order. For nonnegative radial intervals with positive intercepts,
+prefer b3/a3 <= b2/a2 <= b1/a1 <= b4/a4. Regularization requires W2 > 0 and nonzero factor 1
+at both endpoints. For p5 = -4, keep factor 4 nonzero at both endpoints.
 For p5 = 0, pass (a5, b5) = (1, 0) by convention. For negative powers, a5 and b5 cannot both be zero.
-Regularization requires p5 in (-2, -4), a5 = 0 and b5 != 0. Invalid combinations return NaN.
-The flag is validated, but Taylor subtraction is not yet implemented.)pbdoc");
+Require x >= y. Regularization also requires y >= 0, p5 in (-2, -4), a5 = 0 and b5 != 0.
+Invalid inputs return NaN. A valid interval with x = y returns zero.
+For positive factors at zero, regularization subtracts F(0) for p5 = -2 or F(0) + u F'(0)
+for p5 = -4 from F(u) = 1/sqrt(U(u)). The regularized interval may start at zero.)pbdoc");
 
     m.def("elliptic_integral_2_complex", &ellipticIntegral2Complex<double>, py::arg("p5"), py::arg("y"), py::arg("x"),
           py::arg("a5"), py::arg("b5"), py::arg("f"), py::arg("g"), py::arg("h"), py::arg("a1"), py::arg("b1"), py::arg("a4"),
           py::arg("b4"), py::arg("regularize"),
           R"pbdoc(Evaluate the elliptic integral with two complex roots.
 
+Supply the factors in the desired order. For nonnegative radial intervals with positive intercepts,
+prefer b1/a1 <= b4/a4. For p5 = -4, keep factor 4 nonzero at both endpoints.
 For p5 = 0, pass (a5, b5) = (1, 0) by convention. For negative powers, a5 and b5 cannot both be zero.
-Regularization requires p5 in (-2, -4), a5 = 0 and b5 != 0. Invalid combinations return NaN.
-The flag is validated, but Taylor subtraction is not yet implemented.)pbdoc");
+Require x >= y. Regularization also requires y >= 0, p5 in (-2, -4), a5 = 0 and b5 != 0.
+Invalid inputs return NaN. A valid interval with x = y returns zero.
+For positive factors at zero, regularization subtracts F(0) for p5 = -2 or F(0) + u F'(0)
+for p5 = -4 from F(u) = 1/sqrt(U(u)). The regularized interval may start at zero.)pbdoc");
 
     m.def("elliptic_integral_4_complex", &ellipticIntegral4Complex<double>, py::arg("p5"), py::arg("y"), py::arg("x"),
           py::arg("a5"), py::arg("b5"), py::arg("f1"), py::arg("g1"), py::arg("h1"), py::arg("f2"), py::arg("g2"),
@@ -160,6 +169,8 @@ The flag is validated, but Taylor subtraction is not yet implemented.)pbdoc");
           R"pbdoc(Evaluate the elliptic integral with four complex roots.
 
 For p5 = 0, pass (a5, b5) = (1, 0) by convention. For negative powers, a5 and b5 cannot both be zero.
-Regularization requires p5 in (-2, -4), a5 = 0 and b5 != 0. Invalid combinations return NaN.
-The flag is validated, but Taylor subtraction is not yet implemented.)pbdoc");
+Require x >= y. Regularization also requires y >= 0, p5 in (-2, -4), a5 = 0 and b5 != 0.
+Invalid inputs return NaN. A valid interval with x = y returns zero.
+For positive factors at zero, regularization subtracts F(0) for p5 = -2 or F(0) + u F'(0)
+for p5 = -4 from F(u) = 1/sqrt(U(u)). The regularized interval may start at zero.)pbdoc");
 }
