@@ -109,7 +109,7 @@ class KerrMinoReference final : public Kerr<T> {
         T u = params.u_obs_, mu = params.theta_obs_ == boost::math::constants::half_pi<T>() ? T{0} : params.mu_obs_;
         const T scale = (params.r2_ + a2 * power2(mu)) / (E * photon[4]);
         T du = scale * power2(u) * photon[5], dmu = scale * params.sin_theta_obs_ * photon[6];
-        T phi = 0., affine = 0., delay = 0.;
+        T phi = 0., affine = photon[0], delay = 0.;
         // Stay in the local Laurent expansion and resolve the 1/u^2, horizon and polar factors in the quadrature.
         using Quadrature = boost::math::quadrature::gauss<T, 10>;
         const T frequency = sqrt(1. + a2 + q2 + power2(l));
@@ -192,7 +192,7 @@ class KerrMinoReference final : public Kerr<T> {
         params.E_ = E;
         params.L_ = L;
         params.Q_ = Q;
-        params.t_ = params.r_ + delay;
+        params.t_ = time + delay;
         params.tau_ = affine;
         params.u_dir_ = -sign(du);
         params.mu_dir_ = -sign(dmu);

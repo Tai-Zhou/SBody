@@ -111,7 +111,10 @@ std::tuple<double, int> photonEnergy(const py::array_t<double, py::array::c_styl
 void bindTraceModule(py::module_ &m) {
     m.def("fast_trace", &fastTrace, py::arg("r_observer"), py::arg("theta_observer"), py::arg("sin_theta_observer"),
           py::arg("cos_theta_observer"), py::arg("r_target"), py::arg("theta_target"), py::arg("phi_target"),
-          R"pbdoc(Trace a photon between observer and target in Schwarzschild spacetime.)pbdoc");
+          R"pbdoc(Trace a photon between observer and target in Schwarzschild spacetime.
+
+The photon arrives at t_obs = r_observer + 2 log(r_observer) and lambda_obs = r_observer / (1 - 2/r_observer).
+Entries 0 and 8 give the affine parameter and coordinate time at emission, respectively.)pbdoc");
     m.def(
         "trace_photon_path", &tracePhotonPath, py::arg("r_observer"), py::arg("theta_observer"), py::arg("iota"),
         py::arg("target_photon"), py::arg("propagation_time"), py::arg("absolute_accuracy"), py::arg("relative_accuracy"),

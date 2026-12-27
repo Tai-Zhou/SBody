@@ -48,8 +48,9 @@ BOOST_AUTO_TEST_CASE(TestKerrArrivalTimeMatching) {
     // Retain the measured nine-stage result for this epoch, including its extrapolation error.
     constexpr double LEGACY_TIME = 274.7943759485586, LEGACY_ALPHA = 4.404520994803544, LEGACY_BETA = 4.726712890690366;
     constexpr std::size_t LEGACY_TRACES = 1 + 9 * TARGETS.size();
-    // One microsecond exceeds a long-double time ulp at the observer distance on the test platform.
-    const auto reference = matchHS0527(ArrivalMethod::BISECTION, 1.e-6L);
+    // Near conjunction the arrival residual is amplified in emission time. Keep the reference error below 1 ns.
+    constexpr long double REFERENCE_ARRIVAL_TOLERANCE = 1.e-10L;
+    const auto reference = matchHS0527(ArrivalMethod::BISECTION, REFERENCE_ARRIVAL_TOLERANCE);
     BOOST_REQUIRE_EQUAL(reference.status_, StatusCode::SUCCESS);
     BOOST_REQUIRE_EQUAL(reference.samples_.size(), TARGETS.size());
     const auto &second = reference.samples_[1];
@@ -62,14 +63,16 @@ BOOST_AUTO_TEST_CASE(TestKerrArrivalTimeMatching) {
         BOOST_REQUIRE_EQUAL(result.status_, StatusCode::SUCCESS);
         BOOST_REQUIRE_EQUAL(result.samples_.size(), TARGETS.size());
         BOOST_CHECK_LT(result.traces_, LEGACY_TRACES);
+        // Allow at least three times the peak errors measured across the eight HS0527 epochs.
+        const long double max_time_error = interpolate ? 2.e-6L : 1.e-3L;   // seconds
+        const long double max_screen_error = interpolate ? 1.e-6L : 3.e-5L; // M
         for (std::size_t i = 0; i < TARGETS.size(); ++i) {
             const auto &sample = result.samples_[i];
             const auto &expected = reference.samples_[i];
             const auto time_error = std::abs(sample.time_ - expected.time_);
             const auto screen_error = std::hypot(sample.alpha_ - expected.alpha_, sample.beta_ - expected.beta_);
-            // Allow for quantization of the travel time amplified by the changing redshift.
-            BOOST_CHECK_SMALL(time_error, 0.03L);
-            BOOST_CHECK_SMALL(screen_error, 0.005L);
+            BOOST_CHECK_SMALL(time_error, max_time_error);
+            BOOST_CHECK_SMALL(screen_error, max_screen_error);
             if (i == 1) {
                 std::println("{}: {} traces, epoch 2 errors {:.6g} s and {:.6g} M",
                              interpolate ? "Newton with interpolation" : "Newton", result.traces_, time_error, screen_error);

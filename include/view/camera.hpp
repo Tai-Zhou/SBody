@@ -52,7 +52,7 @@ class Camera : public View<T> {
         if (!this->integration_system_) {
             throw std::logic_error("Camera tracing requires Hamiltonian photon integration");
         }
-        const T pixel_size = 2. * half_angle * r / pixel, t1 = 1000.;
+        const T pixel_size = 2. * half_angle * r / pixel, t1 = 1000. + this->observer_time_offset_;
         boost::numeric::odeint::controlled_runge_kutta<
             boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>, T>>
             integration_stepper;
@@ -84,7 +84,7 @@ class Camera : public View<T> {
      * @retval StatusCode::STEP_SIZE_TOO_SMALL At least one step could not advance the integration time.
      */
     int trace(std::vector<Object<T> *> &object_list, const InfraContext &infra_context) {
-        const T t1 = -1000.;
+        const T t1 = -1000. + this->observer_time_offset_;
         bool step_too_small = false;
 #pragma omp parallel for reduction(|| : step_too_small)
         for (int p = pixel_ * pixel_ - 1; p >= 0; --p) {
@@ -141,7 +141,7 @@ class Camera : public View<T> {
         boost::numeric::odeint::controlled_runge_kutta<
             boost::numeric::odeint::runge_kutta_fehlberg78<boost::numeric::ublas::bounded_vector<T, 8>, T>>
             integration_stepper;
-        const T t1 = -1000. * this->r_, pixelPerAngle = 0.5 * pixel_ / half_angle_;
+        const T t1 = -1000. * this->r_ + this->observer_time_offset_, pixelPerAngle = 0.5 * pixel_ / half_angle_;
         File rec(FileFormat::NUMPY, "lens", {2});
         int progress_bar_index = -1;
         if (infra_context.progress_bar_ != nullptr) {

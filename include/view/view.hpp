@@ -106,7 +106,9 @@ class View {
     boost::numeric::ublas::bounded_matrix<T, 4, 4> observer_frame_;
     boost::numeric::ublas::bounded_matrix<T, 4, 4> observer_dual_frame_;
     int observer_frame_status_;
-    /// time limit for the integration of photons.
+    /// Shift both ends of the backward integration window by the asymptotic logarithmic delay.
+    const T observer_time_offset_;
+    /// Lower coordinate-time limit for backward integration.
     const T t_final_;
 
   public:
@@ -130,7 +132,7 @@ class View {
               using std::cos;
               return cos(iota);
           }()),
-          t_final_(-2e4) {
+          observer_time_offset_(r > 0. ? 2. * log(r) : 0.), t_final_(observer_time_offset_ - 2e4) {
         using std::atan2, std::hypot;
         position_[0] = 0.0;
         position_[1] = r_;
@@ -167,8 +169,8 @@ class View {
      * @brief Initialize a future-directed photon with unit energy in the observer frame.
      * The unrotated local screen has axes -e_phi and +e_theta and focal length r.
      *
-     * @param[out] photon Initial photon state at the observer.
-     * @param[out] photon_time Initial coordinate time, t_obs = r_obs.
+     * @param[out] photon Initial photon state with affine parameter `r_obs / E`, where `E = -p_t`.
+     * @param[out] photon_time Initial coordinate time, t_obs = r_obs + 2 log(r_obs) in units of M.
      * @param alpha x position of the target in the observer's view.
      * @param beta y position of the target in the observer's view.
      * @param dynamics Global representation of the returned T-system state.
@@ -185,7 +187,6 @@ class View {
             return StatusCode::DOMAIN_ERROR;
         }
         const T inv_length = 1. / length;
-        photon[0] = 0.;
         photon[1] = r_;
         photon[2] = theta_;
         photon[3] = 0.;
@@ -201,8 +202,13 @@ class View {
         if (dynamics == DynamicalSystem::LAGRANGIAN && !(photon[4] > 0.)) {
             return StatusCode::NUMERIC_ERROR;
         }
-        photon_time = r_;
-        return StatusCode::SUCCESS;
+        const T E = metric_.energy(photon, TimeSystem::T, dynamics);
+        if (E == 0.) {
+            return StatusCode::DIVISION_BY_ZERO;
+        }
+        photon[0] = r_ / E;
+        photon_time = r_ + observer_time_offset_;
+        return isfinite(E) && isfinite(photon[0]) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
     }
 
     /// Project a received T-system state onto the unrotated screen of initializePhoton.
@@ -241,6 +247,7 @@ class View {
      * @param position Eight-component state of the emitting object.
      * @param object_time Time variable used by the object state.
      * @param[out] record Screen coordinates, Doppler factor, emission time and magnification, in that order.
+     *                    The reception time is r_obs + 2 log(r_obs).
      * @param absolute_accuracy Absolute tolerance for ray tracing.
      * @param relative_accuracy Relative tolerance for ray tracing.
      * @param calculate_magnification Whether to compute magnification. If false, the last entry remains NaN.
@@ -464,7 +471,7 @@ class View {
     /**
      * @brief Trace back to a specified coordinate time and evaluate the Cartesian endpoint minus the target.
      *
-     * @param alpha_beta_time Screen coordinates and integration time in [t_final_, r_], with the observer at r_.
+     * @param alpha_beta_time Screen coordinates and coordinate time from t_final_ through reception, inclusive.
      * @param[out] residual Cartesian position residual in x, y, z order.
      * @param[out] jacobian If non-null, receives the Cartesian coordinate velocity in column 2 only.
      * @param[in,out] params Tracing inputs. On success, caches the Hamiltonian endpoint and time relative to the
@@ -480,7 +487,7 @@ class View {
         if (!std::ranges::all_of(alpha_beta_time, boost::math::isfinite<T>)) {
             return StatusCode::NUMERIC_ERROR;
         }
-        if (end_time < params.t_final_ || end_time > params.r_) {
+        if (end_time < params.t_final_) {
             return StatusCode::INVALID_ARGUMENT;
         }
         if (!params.integration_system_) {
@@ -492,6 +499,9 @@ class View {
                                                          params.theta_obs_, params.sin_theta_obs_);
             status != StatusCode::SUCCESS) {
             return status;
+        }
+        if (end_time > photon_time) {
+            return StatusCode::INVALID_ARGUMENT;
         }
         if (int status = params.metric_.lagrangianToHamiltonian(photon); status != StatusCode::SUCCESS) {
             return status;
@@ -680,7 +690,8 @@ class View {
                 return status;
             }
         } else {
-            // The post-Newtonian straight-line model retains its coordinate screen.
+            // The post-Newtonian straight-line model uses a coordinate screen and reception at r_obs.
+            photon_emission_time += observer_time_offset_;
             boost::numeric::ublas::bounded_vector<T, 8> initial_photon;
             T initial_photon_time;
             if (int status =
@@ -701,7 +712,7 @@ class View {
         record[0] = alpha * cos_iota_ - beta * sin_iota_;    // alpha
         record[1] = beta * cos_iota_ + alpha * sin_iota_;    // beta
         record[2] = observer_photon_energy / emitted_energy; // Doppler factor g
-        record[3] = photon_emission_time;                    // photon emission coordinate time, with t_obs = r_obs
+        record[3] = photon_emission_time;                    // emission time with t_obs = r_obs + 2 log(r_obs)
         record[4] = std::numeric_limits<T>::quiet_NaN();     // magnification is optional
         return StatusCode::SUCCESS;
     }

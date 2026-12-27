@@ -139,11 +139,14 @@ void checkCameraInitialization(const Metric<double> &metric, double r, double th
                 double arrival;
                 BOOST_REQUIRE_EQUAL(camera.initializePhoton(direct, arrival, alpha, beta, hamiltonian), StatusCode::SUCCESS);
                 BOOST_CHECK_EQUAL(arrival, time);
-                for (int k = 0; k < 8; ++k) {
+                // The two energy representations can round r / E to adjacent doubles.
+                BOOST_CHECK_CLOSE_FRACTION(direct[0], ray[0], std::numeric_limits<double>::epsilon());
+                for (int k = 1; k < 8; ++k) {
                     BOOST_CHECK_SMALL(direct[k] - ray[k], 1e-13);
                 }
-                BOOST_REQUIRE_GT(odeint::integrate_adaptive(stepper, system, ray, time, 1000., -1.), 0u);
-                time = 1000.;
+                const double preintegration_end = 1000. + 2. * std::log(r);
+                BOOST_REQUIRE_GT(odeint::integrate_adaptive(stepper, system, ray, time, preintegration_end, -1.), 0u);
+                time = preintegration_end;
             }
 
             BOOST_CHECK_EQUAL(camera.initial_times_[p], time);
@@ -183,7 +186,7 @@ class IntegrationOnlyKerr final : public Kerr<double> {
 };
 
 template <typename MetricType>
-void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case, bool compare_affine = true) {
+void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case) {
     const State target = makeTarget(trace_case);
     const double sin_theta_object = std::sin(target[2]), cos_theta_object = std::cos(target[2]);
     const double sin_phi_object = std::sin(target[3]), cos_phi_object = std::cos(target[3]);
@@ -226,8 +229,7 @@ void checkNumericalPhoton(const MetricType &metric, const TraceCase &trace_case,
     BOOST_CHECK_SMALL(residual[1], SCREEN_TOLERANCE);
     BOOST_CHECK_SMALL(numerical_photon_emission_time - photon_emission_time, PHOTON_TOLERANCE);
     BOOST_REQUIRE(parameters.photon_hit_valid_);
-    // Kerr::fastTrace uses its own affine-parameter origin in slot 0.
-    for (int index = compare_affine ? 0 : 1; index < 8; ++index) {
+    for (int index = 0; index < 8; ++index) {
         BOOST_TEST_CONTEXT("photon slot " << index)
         BOOST_CHECK_SMALL(parameters.photon_hit_[index] - photon[index], PHOTON_TOLERANCE);
     }
@@ -306,8 +308,8 @@ BOOST_AUTO_TEST_CASE(TestLocalScreenPhoton) {
         State ray;
         double time;
         BOOST_REQUIRE_EQUAL(view.initializePhoton(ray, time, alpha, beta), StatusCode::SUCCESS);
-        BOOST_CHECK_EQUAL(time, r);
-        BOOST_CHECK_EQUAL(ray[0], 0.);
+        BOOST_CHECK_EQUAL(time, r + 2. * std::log(r));
+        BOOST_CHECK_CLOSE_FRACTION(ray[0], r / lapse, 1e-14);
         BOOST_CHECK_EQUAL(ray[2], mapTheta(theta));
         BOOST_CHECK_EQUAL(poleSign(ray[2]), poleSign(theta));
         if (const int pole = poleSign(theta); pole != 0) {
@@ -347,6 +349,7 @@ BOOST_AUTO_TEST_CASE(TestPhotonOnScreen) {
                 BOOST_REQUIRE_EQUAL(view.initializePhoton(ray, time, 3., beta), StatusCode::SUCCESS);
                 BOOST_REQUIRE_EQUAL(view.initializePhoton(hamiltonian, time, 3., beta, DynamicalSystem::HAMILTONIAN),
                                     StatusCode::SUCCESS);
+                BOOST_CHECK_CLOSE_FRACTION(hamiltonian[0] * (1. - hamiltonian[4]), 20., 1e-13);
                 auto converted = ray;
                 BOOST_REQUIRE_EQUAL(metric->lagrangianToHamiltonian(converted), StatusCode::SUCCESS);
                 BOOST_CHECK_EQUAL(poleSign(hamiltonian[2]), poleSign(theta));
@@ -430,6 +433,7 @@ BOOST_AUTO_TEST_CASE(TestMovingObserverPhotonEnergy) {
             }
             BOOST_REQUIRE_EQUAL(metric->normalizeTimelikeGeodesic(observer), StatusCode::SUCCESS);
             BOOST_CHECK_CLOSE_FRACTION(metric->photonEnergy(observer, ray, TimeSystem::T, TimeSystem::T), 1., 1e-13);
+            BOOST_CHECK_CLOSE_FRACTION(ray[0] * metric->energy(ray, TimeSystem::T, DynamicalSystem::LAGRANGIAN), r, 1e-13);
             BOOST_CHECK_SMALL(metric->dotProduct4D(ray, 1., ray[5], ray[6], ray[7], 1., ray[5], ray[6], ray[7]), 1e-13);
         }
     }
@@ -456,6 +460,7 @@ BOOST_AUTO_TEST_CASE(TestPhotonRedshiftUnderAffineRescaling) {
                         StatusCode::SUCCESS);
     const double received = metric.photonEnergy(observer, original, TimeSystem::T, TimeSystem::T);
     BOOST_CHECK_CLOSE_FRACTION(received, local[4], 1e-13);
+    BOOST_CHECK_CLOSE_FRACTION(local[0], received * original[0], 1e-13);
     std::function<void(const State &, State &, double)> system;
     BOOST_REQUIRE_EQUAL(metric.getIntegrationSystem(system, TimeSystem::T, DynamicalSystem::HAMILTONIAN), StatusCode::SUCCESS);
     for (State *ray : {&local, &original}) {
@@ -500,7 +505,7 @@ BOOST_AUTO_TEST_CASE(TestPostNewtonianFrequencyShiftAtFiniteObserverRadius) {
     const double distance = std::sqrt(power2(observer_radius) + power2(target[1]) -
                                       2. * observer_radius * target[1] * std::sin(target[2]) * std::cos(target[3]));
     BOOST_CHECK_SMALL(photon_emission_time - (observer_radius - distance), 1e-12);
-    BOOST_CHECK_SMALL(record[3] - photon_emission_time, 1e-12);
+    BOOST_CHECK_SMALL(record[3] - (photon_emission_time + 2. * std::log(observer_radius)), 1e-12);
     BOOST_CHECK_SMALL(emitted_photon[0] + distance, 1e-12);
     BOOST_CHECK_CLOSE_FRACTION(emitter_lapse_squared / emitted_photon[4], observer_lapse_squared, 1e-12);
     // the 0PM line determines direction, while the local 1PN metric determines coordinate speed.
@@ -575,12 +580,33 @@ BOOST_AUTO_TEST_CASE(TestTraceToPlaneAtFastTraceSolution) {
     }
 }
 
+BOOST_AUTO_TEST_CASE(TestSchwarzschildDistantObserver) {
+    const Schwarzschild<double> metric;
+    const InfraContext context(LogLevel::OFF);
+    constexpr double R = 41189405531.27301, r = 8., f = 1. - 2. / R;
+    // 50-digit radial quadrature for two direct rays and one turning ray, with u = u_turn - z^2 at the turn.
+    const double angles[] = {0., 0.5, 1.2, 2.5};
+    const double affine[] = {r / f, 7.142677844859092, 3.521503078061148, -5.1135082371482305};
+    const double times[] = {r + 2. * std::log((r - 2.) / f), 10.600281689834837, 6.354216323563319, -5.19879231265552};
+    for (std::size_t i = 0; i < std::size(angles); ++i) {
+        const State target = makeTarget({"distant observer", r, THETA_OBSERVER, angles[i], false, false, false});
+        State hit, observer;
+        double alpha, beta, emission;
+        BOOST_REQUIRE_EQUAL(metric.fastTrace(R, THETA_OBSERVER, 1., std::cos(THETA_OBSERVER), r, target[2], target[3], target,
+                                             alpha, beta, hit, observer, emission, 1e-12, 1e-12, context),
+                            StatusCode::SUCCESS);
+        BOOST_CHECK_EQUAL(observer[0], R / f);
+        BOOST_CHECK_SMALL(hit[0] - affine[i], 1e-12);
+        BOOST_CHECK_SMALL(emission - times[i], 1e-12);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(TestSchwarzschildNearTurningPoint) {
     constexpr double ro = 1000., r = 4.;
     // Independent radial quadrature with r = r_source + s^2 at the turning point.
     constexpr double turning_phi = 2.6571895362841165;
-    constexpr double emission_at_turn = -18.707119879939;
-    constexpr double affine_at_turn = -1004.525140446909;
+    const double emission_at_turn = -18.707119879939 + 2. * std::log(ro);
+    constexpr double affine_at_turn = -1004.525140446909 + ro / (1. - 2. / ro);
     const double f = 1. - 2. / r, impact = r / std::sqrt(f);
     const Schwarzschild<double> metric;
     const InfraContext context(LogLevel::OFF);
@@ -748,7 +774,9 @@ BOOST_AUTO_TEST_CASE(TestMetricPolarPhotonInitialization) {
                         double time;
                         BOOST_REQUIRE_EQUAL(metric->initializePhoton(ray, time, alpha, beta, R, R * R, theta, sinTheta(theta)),
                                             StatusCode::SUCCESS);
-                        BOOST_CHECK_EQUAL(time, R);
+                        BOOST_CHECK_EQUAL(time, R + 2. * std::log(R));
+                        BOOST_CHECK_CLOSE_FRACTION(ray[0] * metric->energy(ray, TimeSystem::T, DynamicalSystem::LAGRANGIAN), R,
+                                                   1e-13);
                         BOOST_CHECK_EQUAL(ray[2], 0.);
                         BOOST_CHECK_EQUAL(poleSign(ray[2]), pole);
                         BOOST_CHECK_EQUAL(ray[7], 0.);
@@ -872,11 +900,13 @@ BOOST_AUTO_TEST_CASE(TestPhotonAtTimeBeforeTargetPlane) {
     alpha_beta_time.clear();
     // A radial Schwarzschild ray takes the tortoise coordinate difference to reach r = 18.
     const double duration = 2. + 2. * std::log(18. / 16.);
-    alpha_beta_time[2] = RADIUS - duration;
+    const double arrival = RADIUS + 2. * std::log(RADIUS);
+    alpha_beta_time[2] = arrival - duration;
     ublas::bounded_matrix<double, 3, 3> jacobian;
     BOOST_REQUIRE_EQUAL(View<double>::photonAtTime(alpha_beta_time, residual, &jacobian, parameters), StatusCode::SUCCESS);
     BOOST_REQUIRE(parameters.photon_hit_valid_);
-    BOOST_CHECK_SMALL(photon_emission_time - (RADIUS - duration), 1e-12);
+    BOOST_CHECK_SMALL(arrival - photon_emission_time - duration, 1e-12);
+    BOOST_CHECK_SMALL(parameters.photon_hit_[0] - 18. / (1. - 2. / RADIUS), 1e-12);
     BOOST_CHECK_SMALL(residual[0] - 18., 1e-12);
     BOOST_CHECK_SMALL(residual[1] + 3., 1e-12);
     BOOST_CHECK_SMALL(residual[2] + 4., 1e-12);
@@ -884,7 +914,10 @@ BOOST_AUTO_TEST_CASE(TestPhotonAtTimeBeforeTargetPlane) {
     BOOST_CHECK_SMALL(jacobian(1, 2), 1e-12);
     BOOST_CHECK_SMALL(jacobian(2, 2), 1e-12);
 
-    alpha_beta_time[2] = RADIUS + 1.;
+    alpha_beta_time[2] = arrival;
+    BOOST_REQUIRE_EQUAL(View<double>::photonAtTime(alpha_beta_time, residual, nullptr, parameters), StatusCode::SUCCESS);
+    BOOST_CHECK_EQUAL(parameters.photon_hit_[1], RADIUS);
+    alpha_beta_time[2] = std::nextafter(arrival, std::numeric_limits<double>::infinity());
     BOOST_CHECK_EQUAL(View<double>::photonAtTime(alpha_beta_time, residual, nullptr, parameters), StatusCode::INVALID_ARGUMENT);
     BOOST_CHECK(!parameters.photon_hit_valid_);
 }
@@ -907,8 +940,8 @@ BOOST_AUTO_TEST_CASE(TestKerrMinoTimeOriginAndRadialRay) {
         BOOST_REQUIRE_EQUAL(KerrMinoReference<double>::photonAtMinoTime(x, residual, &jacobian, params), StatusCode::SUCCESS);
         BOOST_REQUIRE(params.photon_hit_valid_);
         BOOST_CHECK_SMALL(params.photon_hit_[1] - r, 1e-12);
-        BOOST_CHECK_SMALL(params.photon_hit_[0] - (r - RADIUS) / (1. - 2. / RADIUS), 1e-12);
-        BOOST_CHECK_SMALL(params.t_ - (r + 2. * std::log((r - 2.) / (RADIUS - 2.))), 1e-12);
+        BOOST_CHECK_SMALL(params.photon_hit_[0] - r / (1. - 2. / RADIUS), 1e-12);
+        BOOST_CHECK_SMALL(params.t_ - (r + 2. * std::log((r - 2.) / (1. - 2. / RADIUS))), 1e-12);
         BOOST_CHECK_SMALL(residual[0] - r, 1e-12);
         BOOST_CHECK_SMALL(residual[1] + 3., 1e-12);
         BOOST_CHECK_SMALL(residual[2] + 4., 1e-12);
@@ -952,7 +985,7 @@ BOOST_AUTO_TEST_CASE(TestKerrMinoTimeAgainstCoordinateTime) {
                 x[2] = 0.;
                 BOOST_REQUIRE_EQUAL(KerrMinoReference<double>::photonAtMinoTime(x, residual, &jacobian, params),
                                     StatusCode::SUCCESS);
-                BOOST_CHECK_EQUAL(params.t_, R_OBSERVER);
+                BOOST_CHECK_EQUAL(params.t_, R_OBSERVER + 2. * std::log(R_OBSERVER));
                 State initial;
                 BOOST_REQUIRE_EQUAL(
                     metric.initializePhoton(initial, time, alpha, beta, R_OBSERVER, R_OBSERVER * R_OBSERVER, theta, st),
@@ -965,7 +998,7 @@ BOOST_AUTO_TEST_CASE(TestKerrMinoTimeAgainstCoordinateTime) {
                         BOOST_REQUIRE_EQUAL(KerrMinoReference<double>::photonAtMinoTime(x, residual, &jacobian, params),
                                             StatusCode::SUCCESS);
                         BOOST_REQUIRE(params.photon_hit_valid_);
-                        BOOST_REQUIRE_LT(params.t_, R_OBSERVER);
+                        BOOST_REQUIRE_LT(params.t_, R_OBSERVER + 2. * std::log(R_OBSERVER));
                         const State photon = params.photon_hit_;
                         if (std::abs(alpha) == 9. && gamma == 0.30) {
                             BOOST_CHECK_LT(photon[5], 0.);
@@ -1017,7 +1050,7 @@ BOOST_AUTO_TEST_CASE(TestKerrMinoTimeAtRadialTurn) {
     BOOST_REQUIRE(params.photon_hit_valid_);
     BOOST_CHECK_SMALL(solver.root()[0] - 9., 1e-10);
     BOOST_CHECK_SMALL(solver.root()[1] - 3., 1e-10);
-    BOOST_CHECK_SMALL(params.t_ + 23.595824185620693, 1e-8);
+    BOOST_CHECK_SMALL(params.t_ - (2. * std::log(R_OBSERVER) - 23.595824185620693), 1e-8);
     BOOST_CHECK_SMALL(params.photon_hit_[5], 1e-10);
 
     x = solver.root();
@@ -1062,7 +1095,7 @@ BOOST_AUTO_TEST_CASE(TestPolarReceptionState) {
                                                  target[2], target[3], target, alpha, beta, emitted, received, emission_time,
                                                  1e-12, 1e-12, context),
                                 StatusCode::SUCCESS);
-            BOOST_CHECK_EQUAL(received[0], 0.);
+            BOOST_CHECK_EQUAL(received[0], radius / lapse_squared);
             BOOST_CHECK_EQUAL(received[1], radius);
             BOOST_CHECK_EQUAL(poleSign(received[2]), pole);
             BOOST_CHECK_SMALL(wrapToPi(received[3] - (radial ? 0. : target[3])), 1e-13);
@@ -1124,7 +1157,7 @@ BOOST_AUTO_TEST_CASE(TestKerrPolarTrace) {
                         State ray = observer;
                         ray[2] = thetaDifference(theta_obs, 0.);
                         auto stepper = odeint::make_controlled(1e-14, 1e-14, odeint::runge_kutta_fehlberg78<State>());
-                        odeint::integrate_adaptive(stepper, system, ray, R_OBS, emission, -0.1);
+                        odeint::integrate_adaptive(stepper, system, ray, R_OBS + 2. * std::log(R_OBS), emission, -0.1);
                         BOOST_REQUIRE_EQUAL(metric.hamiltonianToLagrangian(ray), StatusCode::SUCCESS);
                         BOOST_CHECK_SMALL(ray[1] - target[1], 2e-9);
                         BOOST_CHECK_SMALL(ray[2] - thetaDifference(theta_obj, 0.), 2e-9);
@@ -1201,6 +1234,7 @@ BOOST_AUTO_TEST_CASE(TestKerrPolarTurningPoint) {
     const Kerr<double> metric(0.9);
     // Independent quadrature with r = 8 + x^2 at tangency and with b = |a| on the separatrix.
     constexpr double TURN_ANGLE = 1.807134699317804, SEPARATRIX_ANGLE = 0.10303747529862997;
+    const double time_offset = 2. * std::log(100.);
     for (double angle : {TURN_ANGLE, SEPARATRIX_ANGLE}) {
         for (double offset : {-1e-9, 0., 1e-9}) {
             State target = makeTarget({"polar", 8., angle + offset, 0.6, false, false, false});
@@ -1214,13 +1248,13 @@ BOOST_AUTO_TEST_CASE(TestKerrPolarTurningPoint) {
                 BOOST_CHECK_SMALL(b - 9.276574091750562, 1e-12);
                 if (offset == 0.) {
                     BOOST_CHECK_SMALL(hit[5], 1e-13);
-                    BOOST_CHECK_SMALL(emission + 8.524213632971738, 1e-11);
+                    BOOST_CHECK_SMALL(emission - (time_offset - 8.524213632971738), 1e-11);
                 } else {
                     BOOST_CHECK_LT(hit[5] * offset, 0.);
                 }
             } else if (offset == 0.) {
                 BOOST_CHECK_SMALL(b - 0.9, 1e-13);
-                BOOST_CHECK_SMALL(emission - 2.3856689532161674, 1e-11);
+                BOOST_CHECK_SMALL(emission - (time_offset + 2.3856689532161674), 1e-11);
             } else {
                 BOOST_CHECK_GT((b - 0.9) * offset, 0.);
             }
@@ -1281,7 +1315,7 @@ BOOST_AUTO_TEST_CASE(TestKerrTraceToPlaneAtFastTraceSolution) {
         const Kerr<double> metric(spin);
         for (const TraceCase &trace_case : KERR_CASES) {
             BOOST_TEST_MESSAGE("spin=" << spin << ", " << trace_case.name);
-            checkNumericalPhoton(metric, trace_case, false);
+            checkNumericalPhoton(metric, trace_case);
         }
     }
 }
@@ -1298,7 +1332,8 @@ BOOST_AUTO_TEST_CASE(TestKerrFastTraceFallback) {
 }
 
 BOOST_AUTO_TEST_CASE(TestKerrFastTraceEarliestImage) {
-    // Reference rays from continuation around the displaced Einstein ring.
+    // Shift the finite-radius continuation data to reception at r_obs + 2 log(r_obs).
+    const double offset = 2. * std::log(1000.);
     auto check = [](double spin, double ro, double to, double r, double theta, double phi, double x, double y, double time) {
         const Kerr<double> metric(spin);
         InfraContext context(LogLevel::OFF);
@@ -1321,21 +1356,49 @@ BOOST_AUTO_TEST_CASE(TestKerrFastTraceEarliestImage) {
     };
     // Arrival order switches between two distinct images across the equal-time locus.
     check(0.99, 1000., 1.5707963267948966, 5., 1.5702727280192983, 2.873859146333863, 7.251521005219354, 0.7429461203402582,
-          -21.78128932155971);
+          offset - 21.78128932155971);
     check(0.99, 1000., 1.5707963267948966, 5., 1.5702727280192983, 2.874033679259062, -4.739541627372966, 0.46191543243798716,
-          -21.781826450133963);
+          offset - 21.781826450133963);
     // Rotating the first converged ray instead of the geometric seed misses the earlier image.
     check(0.871285672956465, 1000., 0.8209487289347428, 3.7232239660202744, -0.819059912138825, 2.7939220748967686,
-          -4.041592231485903, -2.3561710340493094, -21.20418742803986);
+          -4.041592231485903, -2.3561710340493094, offset - 21.20418742803986);
     // Near extremality the earlier candidate is sensitive to cancellation in the radial azimuth.
     check(0.9999471960132524, 1000., 1.6059195663049595, 3.9475442410109434, 1.5348630481022152, 2.762988048841168,
-          6.831009697143455, 0.23534696377437606, -21.13538772578704);
-    // The delay gap is smaller than one double-precision ulp at the observer radius.
+          6.831009697143455, 0.23534696377437606, offset - 21.13538772578704);
+    // The delay gap is below one ulp at r_obs. The time comes from 52-digit quadrature of the subtracted
+    // radial integrand on both sides of the turn and the polar contribution in Mino time.
     check(0.948368810238351, 41189405531.27301, 0.4777102144409359, 7.688092423011861, -0.47790491784208006, 2.9887294142789056,
-          6.8859173888043275, 3.163515334226067, -58.854324985295534);
+          6.8859173888043275, 3.163515334226067, -9.971431164238434);
     // Equatorial rays on both sides of the opposition threshold must agree.
     for (double phi : {-2.048420792457587, -2.048420794457587}) {
-        check(0.5, 1000., 1.5707963267948966, 2.5, 1.5707963267948966, phi, -3.4620354675, 0., -16.118510045);
+        check(0.5, 1000., 1.5707963267948966, 2.5, 1.5707963267948966, phi, -3.4620354675, 0., offset - 16.118510045);
+    }
+}
+
+BOOST_AUTO_TEST_CASE(TestKerrFastTrace2DObserverTime) {
+    const Kerr<double> metric(0.9);
+    const InfraContext context(LogLevel::OFF);
+    constexpr double THETA = 1.;
+    // Off the equator and away from the axis, fastTrace2D uses its own radial integrals.
+    for (double ro : {20., 1e16}) {
+        for (double phi : {0.5, 2.5}) {
+            BOOST_TEST_CONTEXT("ro=" << ro << ", phi=" << phi) {
+                const State target = makeTarget({"off equator", 8., 1.2, phi, false, false, false});
+                State hit, observer, hit_2d;
+                double alpha, beta, emission, alpha_2d, beta_2d, emission_2d;
+                BOOST_REQUIRE_EQUAL(metric.fastTrace(ro, THETA, std::sin(THETA), std::cos(THETA), target[1], target[2], phi,
+                                                     target, alpha, beta, hit, observer, emission, 1e-12, 1e-12, context),
+                                    StatusCode::SUCCESS);
+                BOOST_REQUIRE_EQUAL(metric.fastTrace2D(ro, THETA, std::sin(THETA), std::cos(THETA), target[1], target[2], phi,
+                                                       target, alpha_2d, beta_2d, hit_2d, emission_2d, 1e-12, 1e-12, context),
+                                    StatusCode::SUCCESS);
+                BOOST_CHECK_EQUAL(hit_2d[5] < 0., phi == 2.5);
+                BOOST_CHECK_SMALL(alpha_2d - alpha, 1e-10);
+                BOOST_CHECK_SMALL(beta_2d - beta, 1e-10);
+                BOOST_CHECK_SMALL(emission_2d - emission, 1e-10);
+                BOOST_CHECK_SMALL(hit_2d[0] - hit[0], 1e-10);
+            }
+        }
     }
 }
 
@@ -1381,8 +1444,8 @@ BOOST_AUTO_TEST_CASE(TestKerrEquatorialBranches) {
             return segment(1. / ro) + segment(1. / r);
         };
         BOOST_CHECK_SMALL(-integral(false) - expected_phi, 1e-10);
-        BOOST_CHECK_SMALL(ro - integral(true) - emission, 1e-8);
-        BOOST_CHECK_LT(hit[0], 0.);
+        BOOST_CHECK_SMALL(ro + 2. * std::log(ro) - integral(true) - emission, 1e-8);
+        BOOST_CHECK_LT(hit[0], observer[0]);
         State legacy;
         double old_alpha, old_beta, old_time;
         BOOST_REQUIRE_EQUAL(metric.fastTrace2D(ro, half_pi, 1., 0., r, half_pi, phi, target, old_alpha, old_beta, legacy,
@@ -1437,7 +1500,7 @@ BOOST_AUTO_TEST_CASE(TestKerrEquatorialFastTrace) {
             const IntegrationOnlyKerr numerical_metric(spin);
 
             BOOST_TEST_CONTEXT("spin " << spin << ", phi " << target_phi) {
-                checkNumericalPhoton(metric, trace_case, false);
+                checkNumericalPhoton(metric, trace_case);
                 checkFallback(metric, numerical_metric, trace_case);
             }
         }
@@ -1467,7 +1530,8 @@ BOOST_AUTO_TEST_CASE(TestKerrSignedPolarMomentumAtGamma) {
         trial[2] = 0.;
         BOOST_REQUIRE_EQUAL(metric.photonPositionResidual(trial, residual, nullptr, params), StatusCode::SUCCESS);
         BOOST_REQUIRE_EQUAL(metric.completePhoton(trial, params), StatusCode::SUCCESS);
-        BOOST_CHECK_EQUAL(params.tau_, 0.);
+        BOOST_CHECK_EQUAL(params.tau_, r);
+        BOOST_CHECK_EQUAL(params.t_, r + 2. * std::log(r));
         BOOST_CHECK_EQUAL(params.E_, 1.);
         BOOST_CHECK_SMALL(params.L_ + s * X, 1e-14);
         BOOST_CHECK_SMALL(params.Q_ - (Y * Y + c * c * (X * X - spin * spin)), 1e-14);
@@ -1507,7 +1571,7 @@ BOOST_AUTO_TEST_CASE(TestFastTraceLocalScreenClosure) {
                                                       target[3], target, x, y, endpoint, photon_observer, photon_emission_time,
                                                       1e-11, 1e-11, context),
                                     StatusCode::SUCCESS);
-                BOOST_CHECK_EQUAL(photon_observer[0], 0.);
+                BOOST_CHECK_CLOSE_FRACTION(photon_observer[0] * (1. - photon_observer[4]), radius, 1e-13);
                 BOOST_CHECK_EQUAL(photon_observer[1], radius);
                 BOOST_CHECK_EQUAL(photon_observer[2], theta);
                 BOOST_CHECK_EQUAL(photon_observer[3], 0.);
@@ -1582,7 +1646,7 @@ BOOST_AUTO_TEST_CASE(TestDensePhotonCrossesPole) {
         ublas::bounded_vector<double, 3> trial, residual;
         trial[0] = 0.;
         trial[1] = beta;
-        trial[2] = r - duration;
+        trial[2] = r + 2. * std::log(r) - duration;
         BOOST_REQUIRE_EQUAL(View<double>::photonAtTime(trial, residual, nullptr, reference), StatusCode::SUCCESS);
         const auto &target = reference.photon_hit_;
         BOOST_REQUIRE_GT(sign * target[2], 0.);
@@ -1635,7 +1699,7 @@ BOOST_AUTO_TEST_CASE(TestSchwarzschildPhotonPath) {
                         StatusCode::SUCCESS);
 
     std::vector<PhotonPathPoint<double>> path;
-    const double propagation_time = OBSERVER_RADIUS - photon_emission_time;
+    const double propagation_time = OBSERVER_RADIUS + 2. * std::log(OBSERVER_RADIUS) - photon_emission_time;
     BOOST_REQUIRE_EQUAL(view.photonPath(target_photon, propagation_time, ABSOLUTE_ACCURACY, RELATIVE_ACCURACY, path),
                         StatusCode::SUCCESS);
     BOOST_REQUIRE_GT(path.size(), 2);
@@ -1644,6 +1708,7 @@ BOOST_AUTO_TEST_CASE(TestSchwarzschildPhotonPath) {
     BOOST_CHECK_SMALL(path.front().photon_[1] - TARGET_RADIUS, 1e-8);
     BOOST_CHECK_SMALL(wrapToPi(path.front().photon_[3] - target[3]), 1e-8);
     BOOST_CHECK_CLOSE_FRACTION(path.front().photon_[4], target_photon[4], 1e-12);
+    BOOST_CHECK_CLOSE_FRACTION(path.back().photon_[0], photon_observer[0], 1e-10);
     BOOST_CHECK_SMALL(path.back().photon_[1] - OBSERVER_RADIUS, 1e-8);
     BOOST_CHECK_SMALL(path.back().photon_[2] - OBSERVER_THETA, 1e-8);
     BOOST_CHECK_SMALL(wrapToPi(path.back().photon_[3]), 1e-8);

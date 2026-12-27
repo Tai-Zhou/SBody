@@ -79,4 +79,6 @@ emission_time, alpha, beta = ray[8:]
 
 The first eight entries describe the photon at the target. The last three
 give its emission time in internal units and screen coordinates.
+Reception occurs at $t_o = r_o + 2\ln r_o$ and $\lambda_o = r_o/(1-2/r_o)$.
+Use $t_o - t_e$ for the propagation time, where $t_e$ is `emission_time`.
 Expect $\alpha \simeq 3.867$ and $\beta$ close to zero.

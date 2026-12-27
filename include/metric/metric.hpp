@@ -275,15 +275,18 @@ class Metric {
     // [MET-06] formulas/met/metric.py
     virtual int hamiltonianToLagrangian(boost::numeric::ublas::bounded_vector<T, 8> &y) const = 0;
 
+    /// Initialize a coordinate-screen ray at t_obs = r + 2 log(r) in units of M.
     // [MET-07] formulas/met/metric.py
     int initializePhoton(boost::numeric::ublas::bounded_vector<T, 8> &photon, T &photon_time, T alpha, T beta, T r, T r2,
                          T theta, T sin_theta) const {
-        using std::atan2, std::hypot;
-        photon[0] = 0.;
+        using std::atan2, std::hypot, std::isfinite, std::log;
+        if (!(r > 0.) || !isfinite(r)) {
+            return StatusCode::DOMAIN_ERROR;
+        }
         photon[1] = r;
         photon[4] = 1.;
         photon[5] = 1.;
-        photon_time = r;
+        photon_time = r + 2. * log(r);
         if (const int pole = poleSign(theta); pole != 0) {
             // Use the ray's meridian on the axis and phi = 0 for a radial ray.
             const T k = hypot(alpha, beta);
@@ -297,7 +300,16 @@ class Metric {
             photon[6] = beta / r2;
             photon[7] = -alpha / (r2 * sin_theta);
         }
-        return normalizeNullGeodesic(photon, 1.);
+        if (int status = normalizeNullGeodesic(photon, 1.); status != StatusCode::SUCCESS) {
+            return status;
+        }
+        // Set the affine origin in the E = 1 normalization, then rescale to the observer's photon.
+        const T E = energy(photon, TimeSystem::T, DynamicalSystem::LAGRANGIAN);
+        if (E == 0.) {
+            return StatusCode::DIVISION_BY_ZERO;
+        }
+        photon[0] = r / E;
+        return isfinite(E) && isfinite(photon[0]) ? StatusCode::SUCCESS : StatusCode::NUMERIC_ERROR;
     }
 
     /**
@@ -314,9 +326,11 @@ class Metric {
      * @param[out] alpha Horizontal screen coordinate.
      * @param[out] beta Vertical screen coordinate.
      * @param[out] photon_object Lagrangian T-system photon state at emission.
-     * @param[out] photon_observer Hamiltonian state at reception, with lambda = 0 and the emission state's affine scale.
+     * @param[out] photon_observer Hamiltonian state at reception with lambda_obs = r_observer / E and the emission
+     *                             state's affine scale.
      *                             The post-Newtonian model clears this output and uses its own screen coordinates.
-     * @param[out] photon_emission_time Emission coordinate time, t_emit = r_observer - propagation_time.
+     * @param[out] photon_emission_time Reception time minus propagation time. Reception is at r_observer + 2 log(r_observer)
+     *                                  for Schwarzschild and Kerr, and at r_observer for the post-Newtonian model.
      * @param absolute_accuracy absolute accuracy for the trace.
      * @param relative_accuracy relative accuracy for the trace.
      * @param infra_context context for log and output.
